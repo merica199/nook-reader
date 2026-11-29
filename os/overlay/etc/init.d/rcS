@@ -66,12 +66,11 @@ klogd
 #                           this chip needs
 # Not enable_off_mode (or voltage_off_while_idle, which only matters
 # with it), though CyanogenMod sets it: parts of the chip would power
-# fully off in idle, not just hold at low voltage (retention), and this
-# kernel's I2C driver doesn't set its controller up again afterwards
-# (omap_i2c_unidle skips the interrupt-enable register). In 0.2.13 the
-# touch controller failed (cyttsp_early_suspend, error -5) and the
-# screen stayed blank on waking. CyanogenMod never met this: it never
-# got past C1 (the trap below).
+# fully off in idle, not just hold at low voltage (retention). With
+# both on (0.2.13) the touch controller failed (cyttsp_early_suspend,
+# error -5) and the screen stayed blank on waking; the cause isn't
+# known yet (docs/notes.md, Lessons). CyanogenMod never met this: it
+# never got past C1 (the trap below).
 # CyanogenMod also loads the DSP's firmware (baseimage.dof) so its
 # driver can power the DSP down; MyNook doesn't, yet.
 mkdir -p /sys/kernel/debug

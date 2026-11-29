@@ -134,7 +134,8 @@ Nook Color, CyanogenMod 10.2.1 (Android 4.3.1), kernel 3.0.8.
   mode (see off mode in idle, below). The DSP firmware isn't loaded
   yet.
 - **The C1 trap: this kernel can't leave C1 while awake.** Traced
-  2026-11-29 in the CyanogenMod kernel (cm-11.0 branch):
+  2026-11-29 in CyanogenMod's tree (cm-11.0 branch), and the same code
+  confirmed in the source the Nook really runs (p3, below):
   1. `omap3_enter_idle_bm` (`cpuidle34xx.c`) allows only C1 while the
      camera power domain (`cam_pwrdm`) is ON.
   2. At boot, `_setup` in `omap_hwmod.c` calls `clk_enable` on every
@@ -154,15 +155,28 @@ Nook Color, CyanogenMod 10.2.1 (Android 4.3.1), kernel 3.0.8.
   idle), `CM_CLKSTST_CAM` = 1 (clock still active), `PM_PWSTST_CAM`
   = 3 (ON). Real suspend escapes it; awake and plugged-in idle never
   do, under CyanogenMod too, since it's the same kernel.
-- **Off mode in idle breaks I2C on this kernel.** With the trap cut
-  and `enable_off_mode` on (0.2.13, 2026-11-29), the reader ran and
-  drew frames to a blank screen, and the touch controller failed at
-  every sleep (`cyttsp_early_suspend: Early suspend failed with error
-  code -5`). `omap_i2c_unidle` (`i2c-omap.c`) restores the clock
-  settings after an idle but not the interrupt-enable register, which
-  a full power-off clears. CyanogenMod sets off mode too but never
-  left C1, so it never hit this. MyNook leaves off mode off: idle goes
-  as deep as retention, which keeps every register.
+- **Off mode in idle broke touch and the picture; cause not known
+  yet.** With the trap cut and both `enable_off_mode` and
+  `voltage_off_while_idle` on (0.2.13, 2026-11-29), the reader ran
+  and drew frames to a blank screen, and the touch controller failed
+  at every sleep (`cyttsp_early_suspend: Early suspend failed with
+  error code -5`). CyanogenMod sets off mode too but never left C1,
+  so it never hit this. MyNook leaves off mode off: idle goes as deep
+  as retention, which keeps every register.
+  - **Corrected 2026-11-29:** the first explanation (0.2.14's notes,
+    `rcS` comment and commit message) was that `omap_i2c_unidle`
+    doesn't restore the I2C interrupt-enable register. That came from
+    CyanogenMod's cm-11.0 tree. The p3 kernel the Nook runs does
+    restore it (`i2c-omap.c`, lines 303 to 305).
+  - Suspect next: `voltage_off_while_idle`, which lets the power chip
+    switch supplies off in the deepest idle, possibly the touch
+    controller's and the panel's. To test: off mode on with it off.
+- **Read the source the Nook really runs.** Its kernel isn't
+  CyanogenMod's branch but the "p3" kernel update
+  (`Nook_Color/downloads/cm-10.2.1-encore-kernel-p3-v3.0.8-4152-
+  gbf1603b.zip`): `3.0.8-04152-gbf1603b`, built by steven676 with GCC
+  4.7.2 on 2014-06-05, from github.com/steven676/ti-omap-encore-kernel3
+  at commit bf1603b. Its full config is inside the image (IKCONFIG).
 - **Writes can take 30 seconds to reach storage.** A forced power-off
   lost the end of the reader's log. MyNook mounts `/data` with
   `commit=1` and has the kernel write file contents out after 1

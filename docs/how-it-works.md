@@ -47,7 +47,7 @@ The kernel's command line comes from the bootloader: `console=ttyO0,115200n8 rw 
 
 ## 3. The kernel
 
-MyNook uses CyanogenMod's kernel unchanged. It already has everything a reader needs built in (checked in `/proc/config.gz`): the framebuffer (`FB_OMAP2`), touch (`TOUCHSCREEN_CYTTSP`), input events (`INPUT_EVDEV`), the fuel gauge (`BATTERY_MAX17042`), the clock (`RTC_DRV_TWL4030`), FAT and ext4, and the startup archive (`BLK_DEV_INITRD`, `RD_GZIP`). It also has Android's own additions, which MyNook uses directly:
+MyNook uses the Nook's CyanogenMod kernel unchanged: the "p3" kernel update for CyanogenMod 10.2.1, built from steven676's `ti-omap-encore-kernel3` at commit bf1603b. It already has everything a reader needs built in (checked in `/proc/config.gz`): the framebuffer (`FB_OMAP2`), touch (`TOUCHSCREEN_CYTTSP`), input events (`INPUT_EVDEV`), the fuel gauge (`BATTERY_MAX17042`), the clock (`RTC_DRV_TWL4030`), FAT and ext4, and the startup archive (`BLK_DEV_INITRD`, `RD_GZIP`). It also has Android's own additions, which MyNook uses directly:
 
 - **Wake locks and early suspend** (`HAS_WAKELOCK`, `EARLYSUSPEND`): Android's way of sleeping; see section 7.
 - **Android's USB gadget** (`USB_G_ANDROID`): the USB port as a drive, adb, or both; see section 8.
@@ -174,7 +174,7 @@ Plugging in or unplugging lights the screen: the kernel announces each power-sup
 
 The reader asks to suspend the same way plugged in or not (since 0.2.10), but plugged in, the Nook never fully suspends: the kernel's USB driver (`twl4030-usb.c`) holds its own wake lock whenever the cable has power, wall charger included. So plugged in, "asleep" means the display powered down and the chip idling, not suspended. That's also why an unplug while asleep reaches the reader at once (a suspended Nook wakes for a plug-in, but not for an unplug): it lights the lock screen, and with the USB driver's wake lock gone, the Nook really suspends, on battery. After a real suspend, waking switches the USB gadget off and on, so plugging in connects again.
 
-**Power management.** `rcS` switches on what CyanogenMod's `init.encore.rc` does (SmartReflex, which runs each supply at the lowest voltage the chip needs, and `sleep_while_idle`), but not off mode: this kernel's I2C driver doesn't set its controller up again after a full power-off, and touch fails. It also cuts a tie in the hardware between the camera's power domain and the processor's, which otherwise kept idle at C1 forever (`devmem`, after unbinding the camera driver; the Nook Color has no camera). Idle now goes down to retention (C5), a low-voltage hold that keeps every register. The whole story is in `notes.md`, Lessons.
+**Power management.** `rcS` switches on what CyanogenMod's `init.encore.rc` does (SmartReflex, which runs each supply at the lowest voltage the chip needs, and `sleep_while_idle`), but not off mode: with it on (0.2.13), the screen stayed blank and touch failed after the first sleep, and the cause isn't known yet. It also cuts a tie in the hardware between the camera's power domain and the processor's, which otherwise kept idle at C1 forever (`devmem`, after unbinding the camera driver; the Nook Color has no camera). Idle now goes down to retention (C5), a low-voltage hold that keeps every register. The whole story is in `notes.md`, Lessons.
 
 "Sleep after" is one setting, the way Android (the Nook's own software) does it: the screen dims 10 seconds before sleeping, as a warning a touch cancels.
 
