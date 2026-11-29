@@ -1,0 +1,52 @@
+max17042: report the remaining charge and the average current
+
+The battery log (reader/platform_fb.c, log_battery) only had the
+charge as a whole percent, 40 mAh a step on this battery, so a change
+in sleep drain took a night to show. The gauge itself counts the
+remaining charge in 0.5 mAh steps (RemCapREP) and keeps an averaged
+current (AverageCurrent); this driver never exposed either. Now they
+are charge_now (uAh) and current_avg (uA) in
+/sys/class/power_supply/max17042-0/, read from the gauge when asked.
+Nothing about how the gauge or the battery is run changes.
+
+--- a/drivers/power/max17042_battery.c	2026-11-29 16:47:51
++++ b/drivers/power/max17042_battery.c	2026-11-29 16:48:00
+@@ -137,6 +137,8 @@
+ 	POWER_SUPPLY_PROP_CAPACITY,
+ 	POWER_SUPPLY_PROP_TEMP,
+ 	POWER_SUPPLY_PROP_TIME_TO_EMPTY_NOW,
++	POWER_SUPPLY_PROP_CHARGE_NOW,
++	POWER_SUPPLY_PROP_CURRENT_AVG,
+ };
+ 
+ static int max17042_battery_get_property(struct power_supply *psy,
+@@ -683,6 +685,29 @@
+ 		val->intval = max17042->tte_cached;
+ 		//DEBUG(KERN_NOTICE "bq27x00_battery_get_property(), tte(%d)\n", val->intval);
+ 		break;
++	/*
++	 * MyNook: read straight from the gauge when asked, for the
++	 * battery log. RemCapREP counts 5.0 uVh over the 0.01 ohm sense
++	 * resistor, so one step is 0.5 mAh (500 uAh); AverageCurrent is
++	 * signed, 156.25 uA a step, like Current.
++	 */
++	case POWER_SUPPLY_PROP_CHARGE_NOW: {
++		u16 raw;
++
++		if (max17042_read(MAX17042_RemCapREP, &raw, max17042) < 0)
++			return -EIO;
++		val->intval = raw * 500;
++		break;
++	}
++	case POWER_SUPPLY_PROP_CURRENT_AVG: {
++		u16 raw;
++
++		if (max17042_read(MAX17042_AverageCurrent, &raw,
++				  max17042) < 0)
++			return -EIO;
++		val->intval = (s16)raw * CURR_RESOLUTION / 100;
++		break;
++	}
+ 	default:
+ 		dev_dbg(max17042->dev, "Unknown psp number is %x\n",psp);
+ 		return -EINVAL;

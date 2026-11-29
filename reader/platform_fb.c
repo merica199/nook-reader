@@ -631,9 +631,13 @@ static int fb_battery(int *charging)
  * battery drains or charges, and on what:
  *
  *   battery 2026-11-29 07:52:55 wake: 54%, 3.856 V, -7 mA,
- *     computer, limit 500 mA
+ *     2104.5 mAh, avg -9 mA, computer, limit 500 mA
  *
  * The current is the fuel gauge's, positive into the battery. The
+ * charge left and the averaged current come only with MyNook's own
+ * kernel (os/kernel/patches/0001-max17042-charge-and-average-
+ * current.patch); the charge counts in 0.5 mAh steps, where the
+ * percentage moves 40 mAh at a time. The
  * limit is the one the charger driver chose: 500 mA for a computer
  * or an ordinary cable, 1900 mA only when power also reaches the
  * charger's second ("DC") input (checked in the kernel's
@@ -653,6 +657,17 @@ static void log_battery(const char *why)
 	if (localtime_r(&now, &tm))
 		strftime(when, sizeof when, "%Y-%m-%d %H:%M:%S", &tm);
 
+	/* MyNook's own kernel also gives the charge left, in 0.5 mAh
+	 * steps, and the gauge's averaged current; CyanogenMod's kernel
+	 * has neither, and the line goes without them. */
+	char gauge[48] = "";
+	int uah = read_int(BATTERY "charge_now");
+	if (uah >= 0) {
+		int avg = read_int(BATTERY "current_avg");
+		snprintf(gauge, sizeof gauge, ", %d.%d mAh, avg %d mA",
+			 uah / 1000, uah / 100 % 10, avg / 1000);
+	}
+
 	char source[48] = "on battery";
 	if (ac > 0 || usb > 0) {
 		int limit = read_int(ac > 0 ? SUPPLY "ac/current_avg"
@@ -660,9 +675,9 @@ static void log_battery(const char *why)
 		snprintf(source, sizeof source, "%s, limit %d mA",
 			 ac > 0 ? "wall charger" : "computer", limit);
 	}
-	fprintf(stderr, "battery %s %s: %d%%, %d.%03d V, %d mA, %s\n",
+	fprintf(stderr, "battery %s %s: %d%%, %d.%03d V, %d mA%s, %s\n",
 		when, why, pct, uv / 1000000, uv / 1000 % 1000,
-		ua / 1000, source);
+		ua / 1000, gauge, source);
 	battery_logged_at = mono_ms();
 }
 
