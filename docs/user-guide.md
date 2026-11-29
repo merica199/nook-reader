@@ -105,11 +105,13 @@ The Nook never goes online, so it can't tell you a new version is out. To hear a
 
 ## Battery
 
-The battery is at the top of every screen, an icon and a percentage, with a lightning bolt while charging. A computer's USB port charges slowly: it gives about a quarter of what the Nook's own charger does, and an awake Nook uses most of that itself. Use the wall charger to charge quickly. The lock screen shows it large, with "Charging". Plugging in or unplugging lights up the lock screen for about 5 seconds, so you can see it took. The lock screen warns when it gets low. Asleep, the Nook should use very little power; how long a charge lasts under MyNook hasn't been measured yet.
+The battery is at the top of every screen, an icon and a percentage, with a lightning bolt while charging. With an ordinary micro-USB cable, a wall charger gives the Nook 500 mA, the same as a computer's USB port; only the Nook's own cable lets its charger take almost four times that. Asleep on a wall charger with an ordinary cable, the battery gains roughly 5% an hour. Awake, the Nook uses much of that 500 mA itself, so charge it asleep. The lock screen shows it large, with "Charging". Plugging in or unplugging lights up the lock screen for about 5 seconds, so you can see it took. The lock screen warns when it gets low. Asleep, the Nook should use very little power; how long a charge lasts under MyNook hasn't been measured yet.
 
 ## When something goes wrong
 
-- **MyNook doesn't start, or starts to a blank screen:** hold power to turn it off, start CyanogenMod normally, and connect with adb. Two places to look:
-  - MyNook's log: `/data/mynook/log`;
+- **MyNook doesn't start, or starts to a blank screen:** hold power to turn it off, start CyanogenMod normally, and connect with adb. Places to look:
+  - MyNook's log: `/data/mynook/log` (with the battery's level and charging every 10 minutes awake, and at every sleep, wake and plug);
+  - the start-up script's log: `/data/mynook/boot.log`;
+  - the kernel's log, kept as it happens: `/data/mynook/kernel.log`;
   - the kernel's log from the failed start: `/proc/last_kmsg`.
 - **Uninstall MyNook:** from CyanogenMod, run `scripts/nook-install.sh remove` on the computer. Your saved places and the dictionary stay in `/data/mynook`.
