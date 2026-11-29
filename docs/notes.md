@@ -53,6 +53,13 @@ Nook Color, CyanogenMod 10.2.1 (Android 4.3.1), kernel 3.0.8.
   kernel's log in `kernel.log` in Eastern time (from 0.2.10), and both
   intact after holding power to force off 0.2.13 (they ran to the
   last second).
+- **2026-11-29, MyNook's own kernel build** (`scripts/build-kernel.sh`,
+  p3's source and config, GCC 4.7.3 in Ubuntu 14.04 under Docker):
+  boots as `3.0.8-mynook`, config identical to p3's but for the version
+  tag, image within 0.25% of p3's size; on the Nook with 0.2.14,
+  picture, touch and sleep fine, and the same idle pattern as p3
+  (camera domain in retention, 93% of idle in C5, core on with the
+  screen on and USB in use). CyanogenMod's own kernel untouched.
 - **2026-11-29, 0.2.10's sleep on any power source:** the charging
   icon corrects itself after an unplug in sleep, and "Connect to
   computer" works after a sleep on the Mac. Charge rates: see deep
@@ -168,9 +175,14 @@ Nook Color, CyanogenMod 10.2.1 (Android 4.3.1), kernel 3.0.8.
     doesn't restore the I2C interrupt-enable register. That came from
     CyanogenMod's cm-11.0 tree. The p3 kernel the Nook runs does
     restore it (`i2c-omap.c`, lines 303 to 305).
-  - Suspect next: `voltage_off_while_idle`, which lets the power chip
-    switch supplies off in the deepest idle, possibly the touch
-    controller's and the panel's. To test: off mode on with it off.
+  - **Not the supplies** (0.2.15, 2026-11-29): off mode on with
+    `voltage_off_while_idle` off failed the same way. After about 7
+    minutes asleep on the Mac (deep idle), the first wake was blank,
+    every touch-controller suspend after it failed, and a real
+    suspend then logged `Powerdomain (core_pwrdm) didn't enter target
+    state`. Something in the core domain doesn't come back from a full
+    power-off on this kernel. Next: our own build, with logging
+    (kernel plan, Phase 3). 0.2.14 went back on.
 - **Read the source the Nook really runs.** Its kernel isn't
   CyanogenMod's branch but the "p3" kernel update
   (`Nook_Color/downloads/cm-10.2.1-encore-kernel-p3-v3.0.8-4152-

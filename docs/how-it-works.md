@@ -47,7 +47,7 @@ The kernel's command line comes from the bootloader: `console=ttyO0,115200n8 rw 
 
 ## 3. The kernel
 
-MyNook uses the Nook's CyanogenMod kernel unchanged: the "p3" kernel update for CyanogenMod 10.2.1, built from steven676's `ti-omap-encore-kernel3` at commit bf1603b. It already has everything a reader needs built in (checked in `/proc/config.gz`): the framebuffer (`FB_OMAP2`), touch (`TOUCHSCREEN_CYTTSP`), input events (`INPUT_EVDEV`), the fuel gauge (`BATTERY_MAX17042`), the clock (`RTC_DRV_TWL4030`), FAT and ext4, and the startup archive (`BLK_DEV_INITRD`, `RD_GZIP`). It also has Android's own additions, which MyNook uses directly:
+MyNook uses the Nook's CyanogenMod kernel unchanged: the "p3" kernel update for CyanogenMod 10.2.1, built from steven676's `ti-omap-encore-kernel3` at commit bf1603b. It can also boot its own build of that same source and config (`scripts/build-kernel.sh`, in Docker with the GCC 4.7 that era needs), which `scripts/nook-install.sh` puts in MyNook's slot when it's there; that build is where MyNook's power changes to the kernel will go. It already has everything a reader needs built in (checked in `/proc/config.gz`): the framebuffer (`FB_OMAP2`), touch (`TOUCHSCREEN_CYTTSP`), input events (`INPUT_EVDEV`), the fuel gauge (`BATTERY_MAX17042`), the clock (`RTC_DRV_TWL4030`), FAT and ext4, and the startup archive (`BLK_DEV_INITRD`, `RD_GZIP`). It also has Android's own additions, which MyNook uses directly:
 
 - **Wake locks and early suspend** (`HAS_WAKELOCK`, `EARLYSUSPEND`): Android's way of sleeping; see section 7.
 - **Android's USB gadget** (`USB_G_ANDROID`): the USB port as a drive, adb, or both; see section 8.

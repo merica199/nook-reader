@@ -11,10 +11,12 @@
 # os/out/uAltRam (scripts/build-os.sh) and dict/ (the dictionary).
 #
 # What it changes:
-#   - the boot partition (p1) gets two new files, uAltImg (a copy of
-#     CyanogenMod's kernel) and uAltRam (MyNook). CyanogenMod's own
-#     files there are left alone. The bootloader's menu calls this
-#     pair "Alternate".
+#   - the boot partition (p1) gets two new files, uAltImg (the kernel)
+#     and uAltRam (MyNook). The kernel is MyNook's own build if there
+#     is one (os/out/uAltImg, from scripts/build-kernel.sh), or else a
+#     copy of CyanogenMod's; delete os/out/uAltImg and run this again
+#     to go back to CyanogenMod's. CyanogenMod's own files there are
+#     left alone. The bootloader's menu calls this pair "Alternate".
 #   - /data/mynook gets the dictionary, the saved places and settings
 #     from testing under Android (/data/local/tmp/myreader), and a
 #     copy of CyanogenMod's adbd, so adb works under MyNook too.
@@ -94,6 +96,17 @@ if [ ! -f "$OUT/uAltRam" ]; then
 	echo "Build MyNook first: scripts/build-os.sh" >&2
 	exit 1
 fi
+# MyNook's own kernel, if built: it must at least be a U-Boot image
+# (it starts with the bytes 27 05 19 56).
+KERNEL=
+if [ -f "$OUT/uAltImg" ]; then
+	if [ "$(head -c 4 "$OUT/uAltImg" | od -An -tx1 | tr -d ' \n')" \
+		!= 27051956 ]; then
+		echo "$OUT/uAltImg isn't a U-Boot kernel image" >&2
+		exit 1
+	fi
+	KERNEL="$OUT/uAltImg"
+fi
 
 # A copy of the boot partition, once, before anything is written.
 if [ ! -f "$OUT/p1-backup.img" ]; then
@@ -113,7 +126,13 @@ echo "Installing MyNook on the boot partition..."
 # New names first, then renamed: a pulled cable never leaves a
 # half-written file under the name the bootloader loads.
 adb push "$OUT/uAltRam" "$P1/uAltRam.new"
-adb shell "cp $P1/uImage $P1/uAltImg.new"
+if [ -n "$KERNEL" ]; then
+	echo "Kernel: MyNook's own build"
+	adb push "$KERNEL" "$P1/uAltImg.new"
+else
+	echo "Kernel: CyanogenMod's"
+	adb shell "cp $P1/uImage $P1/uAltImg.new"
+fi
 adb shell "mv $P1/uAltRam.new $P1/uAltRam; mv $P1/uAltImg.new $P1/uAltImg"
 adb shell "ls -l $P1"
 unmount_p1
