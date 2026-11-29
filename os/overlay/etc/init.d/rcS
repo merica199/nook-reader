@@ -23,8 +23,15 @@ echo mynook > /sys/power/wake_lock
 hwclock -s -u
 
 mkdir -p /system /data /storage/sdcard1
-mount -t ext4 -o noatime /dev/mmcblk0p6 /data
+# commit=1: the journal commits every second, not every 5, so the logs
+# survive holding power to force it off (on 2026-11-28 that cut the
+# reader's log off mid-line, and the kernel's log was only in memory).
+mount -t ext4 -o noatime,commit=1 /dev/mmcblk0p6 /data
 mkdir -p /data/mynook
+# The same for file contents: written out after 1 second, not 30.
+# The flusher only wakes when something is waiting to be written.
+echo 100 > /proc/sys/vm/dirty_expire_centisecs
+echo 100 > /proc/sys/vm/dirty_writeback_centisecs
 # MyNook's folder: others may reach a file whose name they know (the
 # logs), but not list, delete or replace anything; the saved state,
 # with the passcode, is root's alone.
@@ -39,6 +46,67 @@ echo "--- $(date) ---"
 set -x
 dmesg > /data/mynook/dmesg.boot
 (sleep 30; dmesg > /data/mynook/dmesg.30s) &
+
+# The kernel's log, kept as it happens: klogd hands every kernel
+# message to syslogd, which writes it to kernel.log (1 MB, then
+# kernel.log.0, then dropped). The kernel's own copy lives only in
+# memory and is gone at the next power-on. Times are Eastern, as in
+# mynook-session: -t drops the time klogd stamps on each message (in
+# UTC: musl's syslog() ignores TZ) so syslogd stamps its own.
+export TZ=EST5EDT,M3.2.0,M11.1.0
+syslogd -t -O /data/mynook/kernel.log -s 1024 -b 1
+klogd
+
+# Power management, as CyanogenMod's init.encore.rc switches it on
+# ("Enable Power Management"). Without these the processor only ever
+# used its shallowest idle state (C1 of C1..C7, checked 2026-11-29),
+# so an idle Nook with the screen off drew about 350 mA.
+#   sleep_while_idle        idle may use the deeper states
+#   smartreflex autocomp    each supply runs at the lowest voltage
+#                           this chip needs
+# Not enable_off_mode (or voltage_off_while_idle, which only matters
+# with it), though CyanogenMod sets it: parts of the chip would power
+# fully off in idle, not just hold at low voltage (retention), and this
+# kernel's I2C driver doesn't set its controller up again afterwards
+# (omap_i2c_unidle skips the interrupt-enable register). In 0.2.13 the
+# touch controller failed (cyttsp_early_suspend, error -5) and the
+# screen stayed blank on waking. CyanogenMod never met this: it never
+# got past C1 (the trap below).
+# CyanogenMod also loads the DSP's firmware (baseimage.dof) so its
+# driver can power the DSP down; MyNook doesn't, yet.
+mkdir -p /sys/kernel/debug
+mount -t debugfs debugfs /sys/kernel/debug
+PM=/sys/kernel/debug/pm_debug
+echo 1 > $PM/sleep_while_idle
+echo 1 > /sys/kernel/debug/smartreflex/sr_core/autocomp
+echo 1 > /sys/kernel/debug/smartreflex/sr_mpu_iva/autocomp
+# USB hubs on the host side sleep as soon as nothing's attached
+for hub in /sys/bus/usb/devices/usb1 /sys/bus/usb/devices/usb2; do
+	[ -d $hub ] && echo 0 > $hub/power/autosuspend_delay_ms
+done
+# The C1 trap (docs/notes.md, Lessons). While the camera's power domain
+# is on, the idle driver allows nothing below C1 (omap3_enter_idle_bm
+# in cpuidle34xx.c). The kernel switches the camera's interface clock
+# on at boot for good, which ties that domain to the processor's: it
+# may sleep only while the processor's domain sleeps, and C1 keeps the
+# processor's domain awake. So neither ever sleeps, and none of the
+# settings above could do anything (0.2.11, 2026-11-29).
+#
+# First the camera driver goes, so nothing touches the camera's
+# registers once its domain is off (the Nook Color has no camera).
+ISP=/sys/bus/platform/drivers/omap3isp
+[ -e $ISP/omap3isp ] && echo omap3isp > $ISP/unbind
+# Then the tie is cut, in the hardware, behind the kernel's back:
+#   CM_SLEEPDEP_CAM  0x48004f44  was 2: sleep only while the processor
+#                                sleeps
+#   PM_WKDEP_CAM     0x48306fc8  was 6: wake with the processor or the
+#                                DSP
+# The kernel sets these only when the camera clock domain first comes
+# into use, which it never leaves, so they stay cut.
+devmem 0x48004f44 32 0
+devmem 0x48306fc8 32 0
+echo "camera ties: sleep $(devmem 0x48004f44 32)," \
+	"wake $(devmem 0x48306fc8 32)"
 
 mount -t ext4 -o ro /dev/mmcblk0p5 /system
 mount -t vfat -o noatime,utf8,shortname=mixed /dev/mmcblk0p8 \

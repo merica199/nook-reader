@@ -1,6 +1,8 @@
 #!/bin/sh
 # On the way down (power off or restart): write everything out and
-# unmount, so nothing is half-written when the power goes.
+# unmount, so nothing is half-written when the power goes. The log
+# keepers go first: syslogd holds kernel.log open on /data.
+killall klogd syslogd 2>/dev/null
 sync
 umount /storage/sdcard1 2>/dev/null
 umount /data 2>/dev/null

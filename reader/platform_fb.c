@@ -42,6 +42,7 @@
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/time.h>
+#include <time.h>
 #include <unistd.h>
 #include <linux/fb.h>
 #include <linux/input.h>
@@ -435,6 +436,11 @@ static int uevent_fd = -1;
 static int was_charging = -1;
 static int fb_battery(int *charging);
 
+/* the battery log (below): a line every 10 minutes while awake */
+#define BATTERY_EVERY_MS (10 * 60 * 1000)
+static long long battery_logged_at = -1;
+static void log_battery(const char *why);
+
 static void open_uevents(void)
 {
 	int fd = socket(AF_NETLINK, SOCK_DGRAM | SOCK_CLOEXEC,
@@ -472,6 +478,7 @@ static void read_uevents(void)
 		charging != was_charging ? "" : " (no change)");
 	if (charging != was_charging) {
 		was_charging = charging;
+		log_battery(charging ? "plugged in" : "unplugged");
 		push(MR_EV_CHARGER, 0, 0);
 	}
 }
@@ -490,6 +497,13 @@ static void fb_next_event(mr_event *ev, int timeout_ms)
 			ev->type = MR_EV_QUIT;
 			return;
 		}
+		/*
+		 * Awake for a while: plugged in, the fuel gauge's
+		 * uevents come every 30 seconds, so this runs often
+		 * enough for a line every 10 minutes.
+		 */
+		if (mono_ms() - battery_logged_at >= BATTERY_EVERY_MS)
+			log_battery("awake");
 		/*
 		 * Timed out. (Input that queues nothing, like a finger
 		 * resting still, can stretch the wait a little past
@@ -611,6 +625,47 @@ static int fb_battery(int *charging)
 	return read_int(BATTERY "capacity");
 }
 
+/*
+ * The battery log: a line at every sleep, wake and plug-in, and every
+ * 10 minutes in between while awake, so the log shows how fast the
+ * battery drains or charges, and on what:
+ *
+ *   battery 2026-11-29 07:52:55 wake: 54%, 3.856 V, -7 mA,
+ *     computer, limit 500 mA
+ *
+ * The current is the fuel gauge's, positive into the battery. The
+ * limit is the one the charger driver chose: 500 mA for a computer
+ * or an ordinary cable, 1900 mA only when power also reaches the
+ * charger's second ("DC") input (checked in the kernel's
+ * max8903_charger.c, 2026-11-29).
+ */
+static void log_battery(const char *why)
+{
+	int pct = read_int(BATTERY "capacity");
+	int uv = read_int(BATTERY "voltage_now");
+	int ua = read_int(BATTERY "current_now");
+	int ac = read_int(SUPPLY "ac/online");
+	int usb = read_int(SUPPLY "usb/online");
+
+	char when[32] = "?";
+	time_t now = time(NULL);
+	struct tm tm;
+	if (localtime_r(&now, &tm))
+		strftime(when, sizeof when, "%Y-%m-%d %H:%M:%S", &tm);
+
+	char source[48] = "on battery";
+	if (ac > 0 || usb > 0) {
+		int limit = read_int(ac > 0 ? SUPPLY "ac/current_avg"
+					    : SUPPLY "usb/current_avg");
+		snprintf(source, sizeof source, "%s, limit %d mA",
+			 ac > 0 ? "wall charger" : "computer", limit);
+	}
+	fprintf(stderr, "battery %s %s: %d%%, %d.%03d V, %d mA, %s\n",
+		when, why, pct, uv / 1000000, uv / 1000 % 1000,
+		ua / 1000, source);
+	battery_logged_at = mono_ms();
+}
+
 /* ---- sleep ---- */
 
 /*
@@ -622,14 +677,21 @@ static int fb_battery(int *charging)
  * wakes it; evdev holds its own wake lock until the reader has read
  * that press, and the reader takes "mynook" back before saying "on".
  *
- * Plugged in, "asleep" is only the backlight off: no early suspend,
- * no suspend. Unplugging doesn't wake a suspended Nook (checked
- * 2026-11-24: the uevent arrived only at the next wake-up), a suspend
- * while plugged in left USB dead afterwards, and waking the display
- * from early suspend takes a while (the panel's power-up sequence).
- * With only the backlight off, the reader sees the unplug at once and
- * lighting the screen is instant; then, on battery, it really
- * suspends.
+ * It asks to suspend whether plugged in or not. 0.2.3 to 0.2.9 only
+ * turned the backlight off while plugged in, the display kept
+ * running, and the awake Nook used most of what a 500 mA charger
+ * gives: 25% to 54% overnight (2026-11-28). Plugged in, the display
+ * now powers down, but the kernel itself stays awake: twl4030-usb.c
+ * holds "twl4030_musb_wake_lock" whenever USB power is present, a
+ * wall charger included (B&N's 2011 code; checked 2026-11-29). What
+ * the old design worked around:
+ *
+ *   - unplugging doesn't wake a suspended Nook (the uevent arrives at
+ *     the next wake-up, checked 2026-11-24), so the charging icon is
+ *     stale until then, when the reader reads it again;
+ *   - USB was dead after a suspend while plugged in: the gadget is
+ *     re-armed on waking (usb_rearm), and the reader never sleeps
+ *     while its drive is shared (system.c).
  */
 static int early;	/* "mem" written: the display is powered down */
 static int deep;	/* really suspended: USB needs re-arming */
@@ -638,10 +700,9 @@ static void usb_rearm(void);
 static void fb_sleep(int on)
 {
 	if (!on) {
+		log_battery("sleep");
 		light_raw(0);
-		int plugged = 0;
-		fb_battery(&plugged);
-		if (native && !plugged) {
+		if (native) {
 			write_str("/sys/power/state", "mem");
 			write_str("/sys/power/wake_unlock", "mynook");
 			early = deep = 1;
@@ -652,6 +713,7 @@ static void fb_sleep(int on)
 	if (!native || !early) {
 		fprintf(stderr, "wake at %lld ms: backlight only\n",
 			woke_at);
+		log_battery("wake");
 		return;
 	}
 	write_str("/sys/power/wake_lock", "mynook");
@@ -669,6 +731,7 @@ static void fb_sleep(int on)
 	}
 	fprintf(stderr, "wake at %lld ms: display awake after %lld ms\n",
 		woke_at, mono_ms() - woke_at);
+	log_battery("wake");
 	early = 0;
 	if (deep) {
 		deep = 0;
@@ -949,6 +1012,7 @@ static int fb_init(int *width, int *height)
 		return -1;
 	open_inputs();
 	open_uevents();
+	log_battery("start");
 	*width = pw;
 	*height = ph;
 	return 0;
