@@ -130,6 +130,16 @@ typedef struct mr_platform {
 
 	/* USB debugging (adb) on or off, at once. 0 on success. */
 	int (*adb)(int on);
+
+	/*
+	 * Measure what the battery gives with the screen and backlight
+	 * in a few states, a minute each, to see where the power goes
+	 * while reading. Blocks for the whole test (about 7 minutes);
+	 * events that arrive meanwhile are dropped. Returns 0 with the
+	 * results in res, or -1 with the reason in res (plugged in, or
+	 * no way to read the current).
+	 */
+	int (*power_test)(char *res, size_t n);
 } mr_platform;
 
 extern const mr_platform mr_platform_sdl;	/* Mac window */

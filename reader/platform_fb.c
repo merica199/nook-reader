@@ -710,7 +710,118 @@ static void log_battery(const char *why)
  */
 static int early;	/* "mem" written: the display is powered down */
 static int deep;	/* really suspended: USB needs re-arming */
+static int blanked;	/* the panel powered down (FBIOBLANK) */
 static void usb_rearm(void);
+
+static void on_alarm(int sig)
+{
+	(void)sig;
+}
+
+/*
+ * Read one of Android's display-state files, which block until the
+ * state they name. 0 once it's reached; -1 if the file isn't there or
+ * ms milliseconds pass first (a timer signal interrupts the read), so
+ * the reader never hangs on one.
+ */
+static int wait_sysfs(const char *path, int ms)
+{
+	char buf[16];
+	int fd = open(path, O_RDONLY);
+	if (fd < 0)
+		return -1;
+	struct sigaction sa = { .sa_handler = on_alarm }, old;
+	struct itimerval it = { .it_value = {
+		.tv_sec = ms / 1000, .tv_usec = ms % 1000 * 1000 } };
+	struct itimerval off = { { 0, 0 }, { 0, 0 } };
+	sigaction(SIGALRM, &sa, &old);	/* no SA_RESTART */
+	setitimer(ITIMER_REAL, &it, NULL);
+	ssize_t n = read(fd, buf, sizeof buf);
+	setitimer(ITIMER_REAL, &off, NULL);
+	sigaction(SIGALRM, &old, NULL);
+	close(fd);
+	return n > 0 ? 0 : -1;
+}
+
+/*
+ * The screen off and on again, the way Android does it. "mem" starts
+ * the early-suspend handlers; the touch controller's goes first (it
+ * sends the chip to low power). When they reach "stop drawing",
+ * wait_for_fb_sleep returns, and the reader powers the panel down
+ * (FBIOBLANK, what Android's display service does at that moment).
+ * That stops the display controller and switches off vdd_lcdtp
+ * (GPIO 36), the 3.3 V supply the LCD and the touch controller share
+ * (panel-boxer.c, board-encore-peripherals.c). Without it, the kernel
+ * only puts an empty picture up (dsscomp_early_suspend) and the panel
+ * and display controller run on, which is what 0.2.17 and earlier did
+ * whenever the screen was off but the Nook awake: plugged in, or the
+ * power test's "screen off" step (2026-11-30).
+ *
+ * Then the reader says it has stopped drawing, as Android's display
+ * service does: reading wait_for_fb_wake marks it (fbearlysuspend.c),
+ * and the timer cuts the read short, since that file otherwise blocks
+ * until the next wake-up. Without the answer the kernel waits a full
+ * second ("timeout waiting for userspace to stop drawing") before its
+ * last step, dsscomp_early_suspend, which blanks the picture. A wake
+ * inside that second let the blanking land after the screen was back:
+ * it switched off the picture layer (overlay0, "gfx"), nothing turned
+ * it on again, and the screen stayed lit but empty until a restart.
+ * Seen on 2026-11-28 and twice on 2026-11-30, reproduced with a sleep
+ * and a wake in the same second; overlay0/enabled read 0. So
+ * screen_off also waits out that last step (it gives up after 500 ms,
+ * gralloc.c) before it returns: a press meanwhile waits its turn.
+ *
+ * Waking, the panel comes back first, before "on": the touch driver's
+ * wake-up (cyttsp_enable) restarts the chip, which needs the power
+ * back. Powering the panel up takes about 300 ms (its reset and start
+ * delays). Last, the picture layer is checked, and switched back on
+ * if anything still left it off.
+ */
+#define BLANK_STEP_MS 600
+#define GFX "/sys/devices/platform/omapdss/overlay0/enabled"
+
+static void screen_off(void)
+{
+	long long t = mono_ms();
+	write_str("/sys/power/state", "mem");
+	if (wait_sysfs("/sys/power/wait_for_fb_sleep", 3000) != 0) {
+		fprintf(stderr, "screen off: no stop-drawing signal\n");
+		return;
+	}
+	if (ioctl(fb_fd, FBIOBLANK, FB_BLANK_POWERDOWN) != 0)
+		perror("screen off: panel power down");
+	else
+		blanked = 1;
+	long long down = mono_ms() - t;
+	wait_sysfs("/sys/power/wait_for_fb_wake", 50);
+	usleep(BLANK_STEP_MS * 1000);
+	fprintf(stderr, "screen off: panel powered down after %lld ms\n",
+		down);
+}
+
+static void screen_on(void)
+{
+	if (blanked) {
+		long long t = mono_ms();
+		if (ioctl(fb_fd, FBIOBLANK, FB_BLANK_UNBLANK) != 0)
+			perror("screen on: panel power up");
+		else
+			fprintf(stderr, "screen on: panel powered up in "
+				"%lld ms\n", mono_ms() - t);
+		blanked = 0;
+	}
+	write_str("/sys/power/state", "on");
+	/*
+	 * Android's own signal that the display is really back (what its
+	 * SurfaceFlinger waits for).
+	 */
+	wait_sysfs("/sys/power/wait_for_fb_wake", 5000);
+	if (read_int(GFX) == 0) {
+		int r = write_str(GFX, "1");
+		fprintf(stderr, "screen on: the picture layer was off; "
+			"switching it on %s\n", r == 0 ? "worked" : "failed");
+	}
+}
 
 static void fb_sleep(int on)
 {
@@ -718,7 +829,7 @@ static void fb_sleep(int on)
 		log_battery("sleep");
 		light_raw(0);
 		if (native) {
-			write_str("/sys/power/state", "mem");
+			screen_off();
 			write_str("/sys/power/wake_unlock", "mynook");
 			early = deep = 1;
 		}
@@ -732,18 +843,7 @@ static void fb_sleep(int on)
 		return;
 	}
 	write_str("/sys/power/wake_lock", "mynook");
-	write_str("/sys/power/state", "on");
-	/*
-	 * Android's own signal that the display is really back (what its
-	 * SurfaceFlinger waits for): reading this blocks until then.
-	 */
-	char buf[16];
-	int fd = open("/sys/power/wait_for_fb_wake", O_RDONLY);
-	if (fd >= 0) {
-		if (read(fd, buf, sizeof buf) < 0)
-			buf[0] = 0;
-		close(fd);
-	}
+	screen_on();
 	fprintf(stderr, "wake at %lld ms: display awake after %lld ms\n",
 		woke_at, mono_ms() - woke_at);
 	log_battery("wake");
@@ -1020,6 +1120,161 @@ static int fb_adb(int on)
 			 : "/usr/bin/mynook-adb off") == 0 ? 0 : -1;
 }
 
+/* ---- measuring power ---- */
+
+/*
+ * Where the power goes while reading: the battery's current with the
+ * picture as it is, with the backlight off and at full, with the
+ * display powered down while the Nook stays awake (screen_off, as in
+ * sleep, while the reader keeps its wake lock; the touch controller
+ * is off too, on the panel's supply), and with the panel refreshed
+ * less often. The differences split the total into backlight,
+ * display and everything else. It ends as it started, so drift over
+ * the seven minutes shows.
+ *
+ * The current is the fuel gauge's AverageCurrent (current_avg, MyNook's
+ * kernel only), read live. The gauge averages over several seconds,
+ * so each step waits SETTLE_S before taking SAMPLES readings a second
+ * apart. (current_now won't do: the driver refreshes it only every 30
+ * seconds, max17042_battery.c MONITOR_PERIOD.)
+ *
+ * The refresh rate: the panel's timings (TIMINGS) are a 72 MHz pixel
+ * clock over a 1250 x 640 frame, blanking included, so 90 frames a
+ * second (checked 2026-11-30). Each frame, the display controller
+ * reads the whole picture from memory and the panel redraws it. 48 and
+ * 36 MHz are 60 and 45 frames a second, and the display clock (144
+ * MHz) divided by 3 and 4, so the controller can make them exactly.
+ * The driver checks new timings and applies them to the running
+ * display (dpi_set_timings); each step puts the old ones back.
+ */
+#define SETTLE_S 40
+#define SAMPLES 20
+#define TIMINGS "/sys/devices/platform/omapdss/display0/timings"
+
+static const struct {
+	const char *name;
+	int light;	/* -1: as it was, -2: full, else this level */
+	int display;	/* 0: powered down, the Nook awake */
+	int khz;	/* pixel clock; 0: as it was */
+} power_steps[] = {
+	{ "as you read", -1, 1, 0 },
+	{ "light off", 0, 1, 0 },
+	{ "light full", -2, 1, 0 },
+	{ "screen off", 0, 0, 0 },
+	{ "60 Hz", -1, 1, 48000 },
+	{ "45 Hz", -1, 1, 36000 },
+	{ "as you read again", -1, 1, 0 },
+};
+#define N_POWER_STEPS (int)(sizeof power_steps / sizeof *power_steps)
+#define NOT_MEASURED (-100000)
+
+static int plugged(void)
+{
+	return read_int(SUPPLY "ac/online") > 0 ||
+	       read_int(SUPPLY "usb/online") > 0;
+}
+
+/* Throw away input that came during the test: no stray taps after. */
+static void drop_input(void)
+{
+	struct raw_event buf[64];
+	for (int i = 0; i < n_inputs; i++)
+		while (read(inputs[i].fd, buf, sizeof buf) > 0)
+			;
+}
+
+/*
+ * The panel's timings with another pixel clock: "72000,1024/..."
+ * becomes "48000,1024/...". 0 if written.
+ */
+static int set_pixel_clock(const char *timings, int khz)
+{
+	const char *rest = strchr(timings, ',');
+	char buf[96];
+	if (!rest)
+		return -1;
+	snprintf(buf, sizeof buf, "%d%s\n", khz, rest);
+	return write_str(TIMINGS, buf);
+}
+
+/* One result for the box: the number, or "n/a". */
+static const char *ma_text(int v, char *buf, size_t n)
+{
+	if (v == NOT_MEASURED)
+		snprintf(buf, n, "n/a");
+	else
+		snprintf(buf, n, "%d", v);
+	return buf;
+}
+
+static int fb_power_test(char *res, size_t n)
+{
+	if (!native || access(BATTERY "current_avg", R_OK) != 0) {
+		snprintf(res, n, "This system can't read the battery's "
+			 "current. It needs MyNook's own kernel.");
+		return -1;
+	}
+	if (plugged()) {
+		snprintf(res, n, "Unplug it first: the test measures what "
+			 "the battery gives.");
+		return -1;
+	}
+
+	int was = read_int(LIGHT_DIR "brightness");
+	int max = read_int(LIGHT_DIR "max_brightness");
+	char timings[96];
+	read_line(TIMINGS, timings, sizeof timings);
+	int ma[N_POWER_STEPS];
+	int ok = 1;
+	log_battery("power test start");
+	fprintf(stderr, "power test: panel timings %s\n", timings);
+	for (int s = 0; s < N_POWER_STEPS && ok; s++) {
+		int lv = power_steps[s].light;
+		int khz = power_steps[s].khz;
+		ma[s] = NOT_MEASURED;
+		if (khz && set_pixel_clock(timings, khz) != 0) {
+			fprintf(stderr, "power test: %s: couldn't set the "
+				"timings\n", power_steps[s].name);
+			continue;
+		}
+		light_raw(lv == -1 ? was : lv == -2 ? max : lv);
+		if (!power_steps[s].display)
+			screen_off();
+		sleep(SETTLE_S);
+		long long sum = 0;
+		for (int k = 0; k < SAMPLES; k++) {
+			sum += read_int(BATTERY "current_avg");
+			sleep(1);
+		}
+		if (!power_steps[s].display)
+			screen_on();
+		if (khz)
+			write_str(TIMINGS, timings);
+		/* the gauge counts current into the battery as positive */
+		ma[s] = (int)(-sum / SAMPLES / 1000);
+		fprintf(stderr, "power test: %s: %d mA\n",
+			power_steps[s].name, ma[s]);
+		ok = !plugged();
+	}
+	light_raw(was);
+	log_battery("power test end");
+	drop_input();
+
+	if (!ok) {
+		snprintf(res, n, "Plugged in during the test, so the "
+			 "numbers are off. Unplug and try again.");
+		return -1;
+	}
+	char t[N_POWER_STEPS][12];
+	for (int s = 0; s < N_POWER_STEPS; s++)
+		ma_text(ma[s], t[s], sizeof t[s]);
+	snprintf(res, n, "As you read: %s mA. Light off: %s, light "
+		 "full: %s. Screen off: %s. At 60 Hz: %s, at 45 Hz: %s. "
+		 "Again as you read: %s.",
+		 t[0], t[1], t[2], t[3], t[4], t[5], t[6]);
+	return 0;
+}
+
 static int fb_init(int *width, int *height)
 {
 	native = getenv("MYNOOK") != NULL;
@@ -1058,4 +1313,5 @@ const mr_platform mr_platform_fb = {
 	.usb_share = fb_usb_share,
 	.update = fb_update,
 	.adb = fb_adb,
+	.power_test = fb_power_test,
 };

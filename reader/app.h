@@ -135,6 +135,9 @@ struct app {
 
 	int settings_page;	/* 0 Reading, 1 Device */
 	int picking;		/* Settings' "Sleep after" box is open */
+	/* Settings' "Power use" box: 1 measuring, 2 showing results */
+	int power_box;
+	char power_msg[200];
 	int sort_open;		/* the Library's sort box is showing */
 
 	/*

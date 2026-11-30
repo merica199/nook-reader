@@ -64,6 +64,52 @@ Nook Color, CyanogenMod 10.2.1 (Android 4.3.1), kernel 3.0.8.
   icon corrects itself after an unplug in sleep, and "Connect to
   computer" works after a sleep on the Mac. Charge rates: see deep
   idle, below.
+- **2026-11-29, the fuel gauge's charge** (kernel patch 0001,
+  `charge_now` and `current_avg`; 0.2.16 logs them): 3415 mAh at 83%,
+  so the full battery holds about 4100 mAh and 1% is about 41 mAh.
+- **2026-11-30, the baseline** (gauge kernel, 0.2.16, brightness 15
+  of 255):
+  - **asleep on battery: 13.9 mA** (141.0 mAh over 10.2 hours,
+    9:32 PM to 7:43 AM; 14.0 mA over the 1.6 hours before). About 8%
+    a day. A real suspend each time: the core domain reached
+    retention once per sleep on battery, and never on the Mac.
+  - **reading: 418 mA** (309.5 mAh in 44 minutes; the gauge's own
+    average held 414 to 420). About 10 hours a charge.
+- **2026-11-30, the trimmed kernel** (all five trims in
+  `os/kernel/mynook.config`): boots, the trims are in its config,
+  picture, touch and sleep fine through 0.2.17 to 0.2.20. Its sleep
+  drain isn't measured yet. The DSP's domain (`iva2_pwrdm`) still
+  never reaches retention without the DSP bridge.
+- **2026-11-30, where reading's power goes** (Settings, Device, Power
+  use; 0.2.18 and 0.2.19, trimmed kernel, brightness 15 of 255, each
+  step a minute, the gauge's average current over its last 20 s):
+
+  | Step | 0.2.18 | 0.2.19 |
+  |---|---|---|
+  | As you read (90 Hz) | 402 mA | 410 mA |
+  | Backlight off | 326 | 331 |
+  | Backlight full | 762 | 766 |
+  | Screen off, awake | 23 | 26 |
+  | 60 Hz | | 362 |
+  | 45 Hz | | 348 |
+  | As you read again | 401 | 411 |
+
+  So of about 405 mA: the display (panel, display controller, touch)
+  about 300 (75%), the backlight at this level about 77 (19%), the
+  rest of an awake Nook about 25 (6%). Each run checked against the
+  charge counter: 389 mA averaged over the run against the steps'
+  383 (0.2.18), 380 against 379 (0.2.19). 60 Hz saves 48 mA (12% of
+  reading); 45 Hz only 14 more. Flicker at 60 Hz not checked yet.
+  0.2.17's run gave "screen off" as 314 mA: the panel was still
+  powered (see Lessons, a screen off isn't a panel off).
+- **2026-11-30, 0.2.20's sleep and wake:** 13 sleeps and wakes a
+  second or two apart, plugged in and not, and 5 real suspends (core
+  domain in retention), all with picture and touch back, no touch
+  errors, no "picture layer was off" line, and no "timeout waiting
+  for userspace" in the kernel's log. The display domain now reaches
+  retention whenever the screen is off. Asleep on the Mac it charged
+  at about 400 to 450 mA (0.2.17: 140 to 170), over a few minutes
+  only.
 
 ## Not yet verified
 
@@ -87,6 +133,12 @@ Nook Color, CyanogenMod 10.2.1 (Android 4.3.1), kernel 3.0.8.
   but the core domain only clock-gated (INA 4989 times, RET once).
   So retention gains about 15 mA over 0.2.11 on the charger. Still
   to check: a long run for stability.
+- **The trimmed kernel's drain asleep** against the baseline's
+  13.9 mA: a night asleep on battery.
+- **60 Hz for reading:** saves 48 mA in the power test; flicker over
+  a real reading session not checked.
+- **Charging asleep since 0.2.18** over a long stretch, on the Mac
+  and on a wall charger (minutes only so far, at 400 to 450 mA).
 - **Speed** on the Nook: opening books, the dictionary lookup, drawing covers, and color frames (three table lookups a pixel instead of one).
 - **Color** on the Nook's own screen (RGB565 packing of real colors; only gray had been shown on it).
 
@@ -96,12 +148,11 @@ Nook Color, CyanogenMod 10.2.1 (Android 4.3.1), kernel 3.0.8.
 - **Plugging in or unplugging while asleep lights the screen after about 3 seconds** (2026-11-24, 0.2.4 and 0.2.5). Parked: it works, and it doesn't affect reading. What's known: the charger driver takes about 1 second to report a plug-in (the log shows a first power-supply uevent, then "plugged in" ~0.95 s later); once MyNook hears of it, it asks for the display within ~50 ms. 0.2.5 makes plugged-in sleep backlight-only and logs how long the display really takes to wake (`wait_for_fb_wake`); that log hasn't been read yet, and is the place to start.
 
 - **Blank, lit screen on waking** (2026-11-28, about 10:20 PM, at
-  25%): the backlight came on with no picture; holding power was the
-  only way out. Cause unknown. The reader's log shows normal wakes and
-  frames just before, then ends mid-line: the forced power-off lost
-  its last seconds, and the kernel's log was only in memory. 0.2.9
-  keeps both (`kernel.log`, and writes reach storage within about a
-  second). Next time, read `kernel.log` around the last wake first.
+  25%; twice more on 2026-11-30): the backlight came on with no
+  picture; holding power was the only way out. **Found and fixed in
+  0.2.20:** a wake within a second of a sleep. See Lessons, answer
+  "stop drawing". The 11-28 case left no kernel log to confirm it,
+  but it fits: 0.2.17 and earlier had the same one-second window.
 - **Faster drain** reported the same day: no battery levels were
   logged then. 0.2.9 logs them (`battery ...` lines). What's known
   since: before 0.2.14, every awake moment idled in C1 only (the C1
@@ -183,6 +234,53 @@ Nook Color, CyanogenMod 10.2.1 (Android 4.3.1), kernel 3.0.8.
     state`. Something in the core domain doesn't come back from a full
     power-off on this kernel. Next: our own build, with logging
     (kernel plan, Phase 3). 0.2.14 went back on.
+- **A screen off isn't a panel off.** Android's early suspend on
+  this kernel only puts an empty picture up (`dsscomp_early_suspend`);
+  the panel itself is powered down by Android's display service,
+  with `FBIOBLANK`, when the kernel signals "stop drawing". MyNook
+  never did that until 0.2.18, so whenever the screen was off but the
+  Nook awake (plugged in, and the power test's screen-off step), the
+  panel, its 3.3 V supply (`vdd_lcdtp`, GPIO 36) and the display
+  controller's 144 MHz clock ran on: read 2026-11-30, GPIO 36 high,
+  `dss1_alwon_fck` in use, `dss_pwrdm` never in retention. That was
+  about 290 mA (the power test's screen-off step: 314 mA in 0.2.17,
+  23 in 0.2.18), taken out of the 500 mA charging current. A real
+  suspend powers the panel down anyway, so the drain on battery
+  asleep wasn't affected. The supply also feeds the touch controller
+  (`board-encore-peripherals.c` lists "vtp" and "vlcd"; only the
+  panel driver switches it), so the order matters: the touch chip to
+  low power first (its early-suspend handler runs before "stop
+  drawing"), the panel off after; waking, the panel back first, then
+  `on`, whose touch handler (`cyttsp_enable`) resets and restarts the
+  chip. Powering the panel up takes about 340 ms (100 and 200 ms
+  delays in `panel-boxer.c`).
+- **Answer "stop drawing".** The kernel's "stop drawing" step
+  (`fbearlysuspend.c`) waits up to a second for the display's owner
+  to say it has stopped (by reading `wait_for_fb_wake`), and logged
+  "timeout waiting for userspace to stop drawing" at every MyNook
+  sleep. Only then does it run its last step, which blanks the
+  picture. A wake inside that second (a sleep and a press in the same
+  second, reproduced on 2026-11-30) let the blanking land after the
+  screen was back: it switched off the picture layer (`overlay0`,
+  "gfx"; read 0 while the screen was blank, `display0` still
+  enabled), and nothing turns it on again. 0.2.20 answers at once (a
+  read of `wait_for_fb_wake`, cut short by a timer), waits out the
+  blanking (it gives up after 500 ms), and after every wake turns the
+  picture layer back on if it's off (writing 1 to its `enabled`
+  file), logging it if that ever happens.
+- **The panel refreshes 90 times a second.** Its timings
+  (`display0/timings`): `72000,1024/48/130/48,600/8/12/20`, a 72 MHz
+  pixel clock over a 1250 x 640 frame with blanking. The driver
+  accepts new timings on the running display (`dpi_set_timings`);
+  48 MHz is 60 Hz and 36 MHz 45 Hz, the 144 MHz display clock divided
+  by 3 and 4.
+- **The battery driver caches its readings.** `capacity`,
+  `voltage_now` and `current_now` come from a copy the driver
+  refreshes every 30 seconds (`max17042_battery.c`, `MONITOR_PERIOD`),
+  and not during suspend: the first line after a wake repeats the
+  last one before the sleep, and the percentage catches up later.
+  Patch 0001's `charge_now` and `current_avg` are read from the chip
+  each time.
 - **Read the source the Nook really runs.** Its kernel isn't
   CyanogenMod's branch but the "p3" kernel update
   (`Nook_Color/downloads/cm-10.2.1-encore-kernel-p3-v3.0.8-4152-

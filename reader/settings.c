@@ -10,7 +10,8 @@
 
  *   Device   dark mode, brightness, sleep after (the screen dims
  *            10 seconds before), 12 or 24 hour clock, setting the
- *            date and time, the passcode
+ *            date and time, the passcode, USB debugging, and a
+ *            seven-minute test of where the power goes
  *
  * Rows the device can't do (no backlight, no clock to set) are left
  * off. Every setting is an index into a list of choices here, so the
@@ -152,6 +153,7 @@ enum kind {
 enum row_id {
 	R_FOR, R_SIZE, R_FONT, R_SPACING, R_MARGIN,
 	R_DARK, R_LIGHT, R_SLEEP, R_CLOCK24, R_SETTIME, R_PASS, R_ADB,
+	R_POWER,
 };
 
 struct row {
@@ -177,7 +179,13 @@ static const struct row device_rows[] = {
 	{ R_SETTIME, BUTTON, "Date & time", { "Set" } },
 	{ R_PASS, PASS, "Passcode", { 0 } },
 	{ R_ADB, SEG, "USB debugging", { "Off", "On" } },
+	{ R_POWER, BUTTON, "Power use", { "Measure" } },
 };
+
+static const char power_body[] =
+	"About 7 minutes. The screen goes dark and bright by itself; "
+	"leave it until this box changes.";
+static const char *power_ok[] = { "OK" };
 
 static int has_light(struct app *a)
 {
@@ -197,6 +205,8 @@ static int page_rows(struct app *a, const struct row **out)
 		if (src[i].id == R_SETTIME && !a->plat->set_time)
 			continue;
 		if (src[i].id == R_ADB && !a->plat->adb)
+			continue;
+		if (src[i].id == R_POWER && !a->plat->power_test)
 			continue;
 		/* "For: this book" only with a book open */
 		if (src[i].id == R_FOR && !a->doc)
@@ -240,7 +250,8 @@ static int *row_value(struct app *a, enum row_id id)
 #define PAGES_Y (HEAD_H + 14)	/* the Reading / Device switch */
 #define PAGES_H 56
 #define ROW_TOP (PAGES_Y + PAGES_H + 10)
-#define ROW_H 92
+/* 86, not 92, so eight Device rows clear the version line */
+#define ROW_H 86
 #define LABEL_W 180
 #define CTRL_X (MARGIN + LABEL_W)
 #define BTN_H 56
@@ -361,7 +372,7 @@ static void step_value(struct app *a, enum row_id id, char *buf,
 void draw_settings(struct app *a)
 {
 	fz_context *ctx = a->ctx;
-	const struct row *rows[8];
+	const struct row *rows[10];
 	char buf[32];
 
 	fz_clear_pixmap_with_value(ctx, a->pix, MR_WHITE);
@@ -414,10 +425,13 @@ void draw_settings(struct app *a)
 				ui_button(a, bx, by, bw, BTN_H, "Set", 0);
 			}
 		} else if (r->kind == BUTTON) {
-			/* the date and time now, then "Set" */
+			/* the date and time now, then "Set"; or how long */
 			char now[64];
 			btn_box(a, r, k, 0, &bx, &by, &bw);
-			ui_date_time(a, time(NULL), now, sizeof now);
+			if (r->id == R_SETTIME)
+				ui_date_time(a, time(NULL), now, sizeof now);
+			else
+				snprintf(now, sizeof now, "7 minutes");
 			mr_text(ctx, a->pix, CTRL_X, by + BTN_H / 2 + 8, now,
 				MR_REGULAR, 20, MR_GRAY,
 				bx - CTRL_X - 8, MR_LEFT);
@@ -446,15 +460,46 @@ void draw_settings(struct app *a)
 	if (a->picking)
 		ui_dialog(a, "Sleep after", sleep_body, sleep_names,
 			  COUNT(sleep_s), sleep_index(a));
+	if (a->power_box == 1)
+		ui_dialog(a, "Measuring power", power_body, NULL, 0, -1);
+	else if (a->power_box == 2)
+		ui_dialog(a, "Power use", a->power_msg, power_ok, 1, 0);
+}
+
+/*
+ * The power test (platform power_test): show that it's running, then
+ * wait the seven minutes it takes, then show what it found. The idle
+ * clock starts again afterwards, or the Nook would dim and sleep at
+ * once.
+ */
+static void measure_power(struct app *a)
+{
+	int charging = 0;
+	if (a->plat->battery && a->plat->battery(&charging) >= 0 &&
+	    charging) {
+		snprintf(a->status, sizeof a->status,
+			 "Unplug it first: the test measures the battery");
+		return;
+	}
+	a->power_box = 1;
+	render_frame(a);
+	a->plat->power_test(a->power_msg, sizeof a->power_msg);
+	a->power_box = 2;
+	a->last_input = app_now(a);
 }
 
 int on_settings(struct app *a, const struct action *act)
 {
-	const struct row *rows[8];
+	const struct row *rows[10];
 	if (act->type != ACT_TAP)
 		return 0;
 	int x = act->x, y = act->y;
 
+	if (a->power_box) {
+		/* the results: any tap closes them */
+		a->power_box = 0;
+		return 1;
+	}
 	if (a->picking) {
 		/* a choice, or a tap outside to leave it as it was */
 		int i = ui_dialog_hit(a, sleep_body, COUNT(sleep_s), x,
@@ -556,6 +601,9 @@ int on_settings(struct app *a, const struct action *act)
 			return 1;
 		} else if (r->id == R_SETTIME) {
 			open_clock(a);
+			return 1;
+		} else if (r->id == R_POWER) {
+			measure_power(a);
 			return 1;
 		} else if (r->id == R_LIGHT) {
 			int now = a->plat->light(-1);

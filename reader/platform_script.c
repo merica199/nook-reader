@@ -23,8 +23,8 @@
  *   E        eject the shared drive on the computer
  *   q        quit (so does the end of input)
  *
- * The battery reads 76%. Sleeping, waking, setting the clock and
- * sharing over USB are printed instead of done.
+ * The battery reads 76%. Sleeping, waking, setting the clock,
+ * sharing over USB and the power test are printed instead of done.
  */
 #include <stdio.h>
 #include "platform.h"
@@ -225,6 +225,16 @@ static int script_usb_share(int on)
 	return 0;
 }
 
+/* The power test, with made-up numbers: only the screens are real. */
+static int script_power_test(char *res, size_t n)
+{
+	printf("power test\n");
+	snprintf(res, n, "As you read: 402 mA. Light off: 326, light "
+		 "full: 762. Screen off: 23. At 60 Hz: 350, at 45 Hz: "
+		 "330. Again as you read: 401.");
+	return 0;
+}
+
 const mr_platform mr_platform_script = {
 	.name = "script",
 	.init = script_init,
@@ -238,4 +248,5 @@ const mr_platform mr_platform_script = {
 	.usb_state = script_usb_state,
 	.usb_share = script_usb_share,
 	.now_ms = script_now_ms,
+	.power_test = script_power_test,
 };
