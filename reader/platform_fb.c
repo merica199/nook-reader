@@ -1275,6 +1275,24 @@ static int fb_power_test(char *res, size_t n)
 	return 0;
 }
 
+/*
+ * The refresh rate as a setting: 90 Hz, the panel's own (72 MHz), or
+ * 60 Hz (48 MHz), which the power test measured at 48 mA less while
+ * reading (2026-11-30). The driver keeps new timings through sleep
+ * (panel-boxer.c starts the panel with the timings it was last given)
+ * but not through a restart, so the reader sets them at every start.
+ */
+static int fb_refresh(int hz)
+{
+	char timings[96];
+	if (!native || (hz != 90 && hz != 60))
+		return -1;
+	read_line(TIMINGS, timings, sizeof timings);
+	int r = set_pixel_clock(timings, hz == 60 ? 48000 : 72000);
+	fprintf(stderr, "refresh: %d Hz%s\n", hz, r == 0 ? "" : " failed");
+	return r;
+}
+
 static int fb_init(int *width, int *height)
 {
 	native = getenv("MYNOOK") != NULL;
@@ -1314,4 +1332,5 @@ const mr_platform mr_platform_fb = {
 	.update = fb_update,
 	.adb = fb_adb,
 	.power_test = fb_power_test,
+	.refresh = fb_refresh,
 };

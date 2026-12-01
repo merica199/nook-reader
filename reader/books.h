@@ -88,6 +88,7 @@ typedef struct {
 	int screen;	/* where you were: 0 Home, 1 Library, 2 Settings,
 			   3 the book (system.c) */
 	int adb;	/* USB debugging: 0 off (the default), 1 on */
+	int refresh;	/* the screen's refresh: 0 90 Hz, 1 60 Hz */
 } mr_settings;
 
 typedef struct {

@@ -76,7 +76,10 @@ The dictionary is Wiktionary's English, about a million words, stored on the Noo
 - **Clock:** 12 hour ("2:05 PM") or 24 hour ("14:05").
 - **Date & time:** set the clock. The Nook has no network to set it, so it drifts a little over weeks.
 - **Passcode:** see above.
+
+**Advanced:**
 - **USB debugging:** off unless you turn it on. On, a computer with adb (Android's developer tool) can reach a shell on the Nook over USB, which is for development; leave it off otherwise, since it works even while the Nook is locked.
+- **Refresh:** how many times a second the screen is redrawn, 90 (the Nook's own) or 60. At 60 the Nook uses about 12% less power while reading. If you see flicker at 60, go back to 90.
 - **Power use:** **Measure** runs a 7-minute test, unplugged, of where the battery goes: the current as you read, with the backlight off and at full, with the screen off, and with the screen refreshed 60 and 45 times a second instead of 90. The screen goes dark and bright by itself; leave it until the box shows the results (milliamps, mA). It's for development, and needs MyNook's own kernel.
 
 **Done** (top right, while a book is open) goes back to the page.
@@ -106,7 +109,7 @@ The Nook never goes online, so it can't tell you a new version is out. To hear a
 
 ## Battery
 
-The battery is at the top of every screen, an icon and a percentage, with a lightning bolt while charging. With an ordinary micro-USB cable, a wall charger gives the Nook 500 mA, the same as a computer's USB port; only the Nook's own cable lets its charger take almost four times that. Asleep on a wall charger with an ordinary cable, the battery gains roughly 5% an hour. Awake, the Nook uses much of that 500 mA itself, so charge it asleep. The lock screen shows it large, with "Charging". Plugging in or unplugging lights up the lock screen for about 5 seconds, so you can see it took. The lock screen warns when it gets low. Measured on 2026-11-30: a full charge lasts about 10 hours of reading at low brightness, and asleep the Nook uses about 8% a day.
+The battery is at the top of every screen, an icon and a percentage, with a lightning bolt while charging. With an ordinary micro-USB cable, a wall charger gives the Nook 500 mA, the same as a computer's USB port; only the Nook's own cable lets its charger take almost four times that. Asleep on a wall charger with an ordinary cable, the battery gains roughly 5% an hour. Awake, the Nook uses much of that 500 mA itself, so charge it asleep. The lock screen shows it large, with "Charging". Plugging in or unplugging lights up the lock screen for about 5 seconds, so you can see it took. The lock screen warns when it gets low. Measured on 2026-11-30 and 2026-12-01: a full charge lasts about 10 hours of reading at low brightness, or about 11 with Refresh at 60 Hz, and asleep the Nook uses about 7% a day.
 
 ## When something goes wrong
 

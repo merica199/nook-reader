@@ -192,7 +192,7 @@ Plugged into a computer, MyNook asks: **Connect to computer** or **Charge only**
 
 ## 9. The passcode, and what it protects against
 
-The passcode is asked for at every wake-up and every start (a cold start opens on the lock screen). Only a hash of it is kept, in the state file, which is root's alone in a folder (`/data/mynook`, mode 0711) that other users can't list or change. adb is off unless Settings, Device, USB debugging is on (`os/overlay/usr/bin/mynook-adb`), so a cable alone gets nothing; the USB drive is only offered after unlocking. What it can't stop: starting CyanogenMod from the boot menu, which can read everything, because the storage isn't encrypted.
+The passcode is asked for at every wake-up and every start (a cold start opens on the lock screen). Only a hash of it is kept, in the state file, which is root's alone in a folder (`/data/mynook`, mode 0711) that other users can't list or change. adb is off unless Settings, Advanced, USB debugging is on (`os/overlay/usr/bin/mynook-adb`), so a cable alone gets nothing; the USB drive is only offered after unlocking. What it can't stop: starting CyanogenMod from the boot menu, which can read everything, because the storage isn't encrypted.
 
 ## 10. Updates
 

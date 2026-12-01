@@ -1,5 +1,5 @@
 /*
- * Settings, on two pages:
+ * Settings, on three pages:
  *
  *   Reading  text size, font, line spacing, margins, and a paragraph
  *            laid out by the same engine with the same settings, so
@@ -7,11 +7,14 @@
  *            the defaults every book follows; with a book open,
  *            "For: This book" gives that book its own instead, kept
  *            with it in the state file
-
+ *
  *   Device   dark mode, brightness, sleep after (the screen dims
  *            10 seconds before), 12 or 24 hour clock, setting the
- *            date and time, the passcode, USB debugging, and a
- *            seven-minute test of where the power goes
+ *            date and time, the passcode
+ *
+ *   Advanced USB debugging, the screen's refresh rate (90 or 60
+ *            times a second), and a seven-minute test of where the
+ *            power goes
  *
  * Rows the device can't do (no backlight, no clock to set) are left
  * off. Every setting is an index into a list of choices here, so the
@@ -153,7 +156,7 @@ enum kind {
 enum row_id {
 	R_FOR, R_SIZE, R_FONT, R_SPACING, R_MARGIN,
 	R_DARK, R_LIGHT, R_SLEEP, R_CLOCK24, R_SETTIME, R_PASS, R_ADB,
-	R_POWER,
+	R_REFRESH, R_POWER,
 };
 
 struct row {
@@ -178,7 +181,11 @@ static const struct row device_rows[] = {
 	{ R_CLOCK24, SEG, "Clock", { "2:05 PM", "14:05" } },
 	{ R_SETTIME, BUTTON, "Date & time", { "Set" } },
 	{ R_PASS, PASS, "Passcode", { 0 } },
+};
+
+static const struct row advanced_rows[] = {
 	{ R_ADB, SEG, "USB debugging", { "Off", "On" } },
+	{ R_REFRESH, SEG, "Refresh", { "90 Hz", "60 Hz" } },
 	{ R_POWER, BUTTON, "Power use", { "Measure" } },
 };
 
@@ -195,9 +202,12 @@ static int has_light(struct app *a)
 /* The rows on the page showing, minus what this device can't do. */
 static int page_rows(struct app *a, const struct row **out)
 {
-	const struct row *src = a->settings_page ? device_rows
-						  : reading_rows;
-	int n = a->settings_page ? COUNT(device_rows) : COUNT(reading_rows);
+	const struct row *src = a->settings_page == 2 ? advanced_rows :
+				a->settings_page == 1 ? device_rows :
+				reading_rows;
+	int n = a->settings_page == 2 ? COUNT(advanced_rows) :
+		a->settings_page == 1 ? COUNT(device_rows) :
+		COUNT(reading_rows);
 	int k = 0;
 	for (int i = 0; i < n; i++) {
 		if (src[i].id == R_LIGHT && !has_light(a))
@@ -207,6 +217,8 @@ static int page_rows(struct app *a, const struct row **out)
 		if (src[i].id == R_ADB && !a->plat->adb)
 			continue;
 		if (src[i].id == R_POWER && !a->plat->power_test)
+			continue;
+		if (src[i].id == R_REFRESH && !a->plat->refresh)
 			continue;
 		/* "For: this book" only with a book open */
 		if (src[i].id == R_FOR && !a->doc)
@@ -238,6 +250,8 @@ static int *row_value(struct app *a, enum row_id id)
 		return &a->lib.set.sleep_after;
 	case R_ADB:
 		return &a->lib.set.adb;
+	case R_REFRESH:
+		return &a->lib.set.refresh;
 	case R_CLOCK24:
 		return &a->lib.set.clock24;
 	default:
@@ -250,8 +264,7 @@ static int *row_value(struct app *a, enum row_id id)
 #define PAGES_Y (HEAD_H + 14)	/* the Reading / Device switch */
 #define PAGES_H 56
 #define ROW_TOP (PAGES_Y + PAGES_H + 10)
-/* 86, not 92, so eight Device rows clear the version line */
-#define ROW_H 86
+#define ROW_H 92
 #define LABEL_W 180
 #define CTRL_X (MARGIN + LABEL_W)
 #define BTN_H 56
@@ -293,9 +306,11 @@ static void btn_box(struct app *a, const struct row *r, int k, int i,
 	}
 }
 
+#define N_PAGES 3
+
 static void page_box(struct app *a, int i, int *x, int *w)
 {
-	*w = (a->w - 2 * MARGIN - 8) / 2;
+	*w = (a->w - 2 * MARGIN - (N_PAGES - 1) * 8) / N_PAGES;
 	*x = MARGIN + i * (*w + 8);
 }
 
@@ -381,8 +396,10 @@ void draw_settings(struct app *a)
 	if (a->doc)
 		ui_button(a, a->w - MARGIN - 110, 22, 110, 52, "Done", 0);
 
-	static const char *pages[] = { "Reading", "Device" };
-	for (int i = 0; i < 2; i++) {
+	static const char *pages[N_PAGES] = {
+		"Reading", "Device", "Advanced"
+	};
+	for (int i = 0; i < N_PAGES; i++) {
 		int x, w;
 		page_box(a, i, &x, &w);
 		ui_button(a, x, PAGES_Y, w, PAGES_H, pages[i],
@@ -524,9 +541,13 @@ int on_settings(struct app *a, const struct action *act)
 		return 1;
 	}
 	if (y >= PAGES_Y && y < PAGES_Y + PAGES_H) {
-		int px, pw;
-		page_box(a, 1, &px, &pw);
-		int page = x >= px;
+		int page = 0;
+		for (int i = 1; i < N_PAGES; i++) {
+			int px, pw;
+			page_box(a, i, &px, &pw);
+			if (x >= px)
+				page = i;
+		}
 		if (page == a->settings_page)
 			return 0;
 		a->settings_page = page;
@@ -579,6 +600,17 @@ int on_settings(struct app *a, const struct action *act)
 			b->custom = i;
 			a->relayout = 1;
 			apply_settings(a);
+			mr_library_save(&a->lib);
+			return 1;
+		} else if (r->id == R_REFRESH) {
+			if (i == *v)
+				return 0;
+			if (a->plat->refresh(i ? 60 : 90) != 0) {
+				snprintf(a->status, sizeof a->status,
+					 "Couldn't change the refresh rate");
+				return 1;
+			}
+			*v = i;
 			mr_library_save(&a->lib);
 			return 1;
 		} else if (r->id == R_ADB) {

@@ -140,6 +140,12 @@ typedef struct mr_platform {
 	 * no way to read the current).
 	 */
 	int (*power_test)(char *res, size_t n);
+
+	/*
+	 * How many times a second the screen is redrawn (the Nook: 90,
+	 * or 60 to save power). 0 on success.
+	 */
+	int (*refresh)(int hz);
 } mr_platform;
 
 extern const mr_platform mr_platform_sdl;	/* Mac window */

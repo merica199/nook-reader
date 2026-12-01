@@ -1,5 +1,5 @@
 #!/bin/sh
-# adb over USB on or off: Settings, Device, USB debugging (off unless
+# adb over USB on or off: Settings, Advanced, USB debugging (off unless
 # turned on). The reader runs this when the setting changes, and rcS
 # at start-up if it's on.
 #

@@ -77,8 +77,8 @@ Nook Color, CyanogenMod 10.2.1 (Android 4.3.1), kernel 3.0.8.
     average held 414 to 420). About 10 hours a charge.
 - **2026-11-30, the trimmed kernel** (all five trims in
   `os/kernel/mynook.config`): boots, the trims are in its config,
-  picture, touch and sleep fine through 0.2.17 to 0.2.20. Its sleep
-  drain isn't measured yet. The DSP's domain (`iva2_pwrdm`) still
+  picture, touch and sleep fine through 0.2.17 to 0.2.21. Its sleep
+  drain: see 2026-12-01, below. The DSP's domain (`iva2_pwrdm`) still
   never reaches retention without the DSP bridge.
 - **2026-11-30, where reading's power goes** (Settings, Device, Power
   use; 0.2.18 and 0.2.19, trimmed kernel, brightness 15 of 255, each
@@ -99,7 +99,7 @@ Nook Color, CyanogenMod 10.2.1 (Android 4.3.1), kernel 3.0.8.
   rest of an awake Nook about 25 (6%). Each run checked against the
   charge counter: 389 mA averaged over the run against the steps'
   383 (0.2.18), 380 against 379 (0.2.19). 60 Hz saves 48 mA (12% of
-  reading); 45 Hz only 14 more. Flicker at 60 Hz not checked yet.
+  reading); 45 Hz only 14 more.
   0.2.17's run gave "screen off" as 314 mA: the panel was still
   powered (see Lessons, a screen off isn't a panel off).
 - **2026-11-30, 0.2.20's sleep and wake:** 13 sleeps and wakes a
@@ -110,6 +110,22 @@ Nook Color, CyanogenMod 10.2.1 (Android 4.3.1), kernel 3.0.8.
   retention whenever the screen is off. Asleep on the Mac it charged
   at about 400 to 450 mA (0.2.17: 140 to 170), over a few minutes
   only.
+- **2026-12-01, the trimmed kernel asleep: 11.6 mA** (0.2.21, 126.5
+  mAh over 10.9 hours, 8:49 PM to 7:44 AM), against the baseline's
+  13.9: about 16% less, about 7% a day. One real suspend the whole
+  night (the kernel's log: "Suspended for 39255.737 seconds"; its
+  "Could not enter target state" is `iva2_pwrdm`, above). One night
+  against one night. Shorter sleeps the day before came to 12 to 15
+  mA: the first minutes after the screen goes off cost more, and the
+  gauge counts in half-mAh steps.
+- **2026-12-01, 60 Hz for reading** (0.2.21, Settings, Advanced,
+  Refresh): no flicker against 90 over an afternoon and a morning of
+  reading. 60 Hz held through about 15 sleeps and the night
+  (`display0/timings` still 48000). Reading drew 364 to 393 mA, the
+  current rising as the battery's voltage fell; at the voltage of the
+  baseline's 418 mA (about 3.9 V) it drew about 370, the power test's
+  48 mA. About 11 hours a charge. Brightness not checked against the
+  baseline's 15 of 255.
 
 ## Not yet verified
 
@@ -133,10 +149,6 @@ Nook Color, CyanogenMod 10.2.1 (Android 4.3.1), kernel 3.0.8.
   but the core domain only clock-gated (INA 4989 times, RET once).
   So retention gains about 15 mA over 0.2.11 on the charger. Still
   to check: a long run for stability.
-- **The trimmed kernel's drain asleep** against the baseline's
-  13.9 mA: a night asleep on battery.
-- **60 Hz for reading:** saves 48 mA in the power test; flicker over
-  a real reading session not checked.
 - **Charging asleep since 0.2.18** over a long stretch, on the Mac
   and on a wall charger (minutes only so far, at 400 to 450 mA).
 - **Speed** on the Nook: opening books, the dictionary lookup, drawing covers, and color frames (three table lookups a pixel instead of one).

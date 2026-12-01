@@ -24,7 +24,8 @@
  *   q        quit (so does the end of input)
  *
  * The battery reads 76%. Sleeping, waking, setting the clock,
- * sharing over USB and the power test are printed instead of done.
+ * sharing over USB, the power test and the refresh rate are printed
+ * instead of done.
  */
 #include <stdio.h>
 #include "platform.h"
@@ -235,6 +236,12 @@ static int script_power_test(char *res, size_t n)
 	return 0;
 }
 
+static int script_refresh(int hz)
+{
+	printf("refresh: %d Hz\n", hz);
+	return 0;
+}
+
 const mr_platform mr_platform_script = {
 	.name = "script",
 	.init = script_init,
@@ -249,4 +256,5 @@ const mr_platform mr_platform_script = {
 	.usb_share = script_usb_share,
 	.now_ms = script_now_ms,
 	.power_test = script_power_test,
+	.refresh = script_refresh,
 };

@@ -113,7 +113,7 @@ mount -t vfat -o noatime,utf8,shortname=mixed /dev/mmcblk0p8 \
 
 # USB, set up the way CyanogenMod's init.encore.usb.rc does it: a
 # drive with nothing in it, until the reader shares the books. adb
-# only if Settings, Device, USB debugging is on (mynook-adb): with
+# only if Settings, Advanced, USB debugging is on (mynook-adb): with
 # "adb" among the functions this kernel keeps the whole connection
 # off until adbd is running, and adb while locked would get around
 # the passcode.

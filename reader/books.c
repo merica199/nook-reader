@@ -78,6 +78,7 @@ static const struct {
 	{ "pass", offsetof(mr_settings, pass) },
 	{ "screen", offsetof(mr_settings, screen) },
 	{ "adb", offsetof(mr_settings, adb) },
+	{ "refresh", offsetof(mr_settings, refresh) },
 };
 #define N_SETTINGS (sizeof setting_keys / sizeof *setting_keys)
 
