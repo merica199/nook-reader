@@ -398,7 +398,7 @@ int main(int argc, char **argv)
 		apply_settings(&a);
 		if (a.lib.set.light >= 0 && a.plat->light)
 			a.plat->light(a.lib.set.light);
-		/* the panel starts at 90 Hz; 60 only if chosen */
+		/* the panel starts at 90 Hz; 60 unless 90 is chosen */
 		if (a.lib.set.refresh == 1 && a.plat->refresh)
 			a.plat->refresh(60);
 		a.dict = open_dict(argv[0]);

@@ -79,7 +79,8 @@ Nook Color, CyanogenMod 10.2.1 (Android 4.3.1), kernel 3.0.8.
   `os/kernel/mynook.config`): boots, the trims are in its config,
   picture, touch and sleep fine through 0.2.17 to 0.2.21. Its sleep
   drain: see 2026-12-01, below. The DSP's domain (`iva2_pwrdm`) still
-  never reaches retention without the DSP bridge.
+  never reaches retention without the DSP bridge (until 0.2.23,
+  below).
 - **2026-11-30, where reading's power goes** (Settings, Device, Power
   use; 0.2.18 and 0.2.19, trimmed kernel, brightness 15 of 255, each
   step a minute, the gauge's average current over its last 20 s):
@@ -126,6 +127,38 @@ Nook Color, CyanogenMod 10.2.1 (Android 4.3.1), kernel 3.0.8.
   baseline's 418 mA (about 3.9 V) it drew about 370, the power test's
   48 mA. About 11 hours a charge. Brightness not checked against the
   baseline's 15 of 255.
+- **2026-12-01, the DSP's domain in retention** (0.2.23): `iva2_pwrdm`
+  reads RET (`PM_PWSTST_IVA2` 0x555), and suspends logged
+  "Successfully put all powerdomains to target state" for the first
+  time. 0.2.22 set the target alone and the domain stayed inactive
+  (see Lessons, the DSP's domain). Awake, the power test didn't move
+  beyond its noise (screen off 25 mA, against 23 to 26). Asleep: not
+  measured yet; the night after was spoiled by the wall charger
+  (Lessons, the USB controller out of standby).
+- **2026-12-02, the Wi-Fi chip off** (0.2.24): the WL1271 had been
+  powered all along with no driver (`vwl1271`, GPIO 22, high). `rcS`
+  unbinds its SD controller (`omap_hsmmc.2`); it now logs "Wi-Fi
+  chip: disabled", and GPIO 22 reads low. Its saving: not measured
+  yet.
+- **2026-12-02, updates carry the kernel** (0.2.24,
+  `scripts/nook-update.sh --kernel-only`): three kernels installed
+  over the drive, each logged "update: uAltImg installed" and
+  restarted into the new kernel (`/proc/version`). 0.2.24 itself was
+  installed by 0.2.23's reader, which doesn't log the install.
+- **2026-12-02, MyNook's kernel with patches 0001 to 0006** (0.2.24):
+  picture, touch and sleep fine. The camera's ties are cut by the
+  kernel now (`rcS` finds them at 0 and 0, under p3 at 2 and 6). On a
+  wall charger: charging on 2 seconds after a plug-in while asleep,
+  then asleep while charging (19 minutes, 158 mAh, about 500 mA); an
+  unplug while asleep handled 2 seconds later; the sleeps on the
+  charger and after it reached every target (one try).
+- **2026-12-02, off mode, first try** (0.2.24, patches 0001 to 0006,
+  one start with `rcS`'s flag): picture and touch through 6 sleeps of
+  up to 49 seconds and the wakes between them, no touch errors, GPIO
+  36 "out hi". Fully off: the core domain 7 times, PER 89, the
+  processor 570, the display 539. Only `iva2_pwrdm` missed its target
+  (`rcS` asks for retention, suspend for off). Long sleeps and the
+  drain not checked yet.
 
 ## Not yet verified
 
@@ -150,7 +183,15 @@ Nook Color, CyanogenMod 10.2.1 (Android 4.3.1), kernel 3.0.8.
   So retention gains about 15 mA over 0.2.11 on the charger. Still
   to check: a long run for stability.
 - **Charging asleep since 0.2.18** over a long stretch, on the Mac
-  and on a wall charger (minutes only so far, at 400 to 450 mA).
+  and on a wall charger (minutes only so far, at 400 to 450 mA; on a
+  wall charger, really suspended, about 500 mA for 19 minutes since
+  patch 0002).
+- **The drain asleep with the DSP in retention and the Wi-Fi chip
+  off** (0.2.24), against 11.6 mA; then off mode overnight.
+- **That a wall charger no longer stalls the core domain** beyond one
+  try (patch 0006), and what took the USB controller out of standby.
+- **That patch 0004 is what made off mode work:** off mode wasn't
+  tried on MyNook's kernel without it.
 - **Speed** on the Nook: opening books, the dictionary lookup, drawing covers, and color frames (three table lookups a pixel instead of one).
 - **Color** on the Nook's own screen (RGB565 packing of real colors; only gray had been shown on it).
 
@@ -172,6 +213,18 @@ Nook Color, CyanogenMod 10.2.1 (Android 4.3.1), kernel 3.0.8.
   itself is still unmeasured. Also seen: every real suspend reports
   `Powerdomain (iva2_pwrdm) didn't enter target state`, so the
   video/DSP block stays powered in sleep; its cost isn't measured.
+  (In retention since 0.2.23: Lessons, the DSP's domain.)
+- **A hang going to sleep** (2026-12-02, 10:15 AM, MyNook's kernel
+  with patches 0001 to 0005 and 0002's first version): unplugged from
+  the Mac and locked, the log stops at the screen going off. 28
+  minutes later the Nook didn't answer the power button and had used
+  46.5 mAh (about 98 mA), not charging; holding power started it
+  again. Cause unknown: the log ends before any clue, and the copy the
+  kernel keeps in memory across a restart (`/proc/last_kmsg`) was
+  overwritten by two later starts. If it happens again: turn it on,
+  plug it in, and read `/proc/last_kmsg` before anything restarts it.
+  No softlockup or hung-task panic fired (both are set to restart the
+  Nook). Not seen since.
 
 ## Lessons
 
@@ -189,7 +242,9 @@ Nook Color, CyanogenMod 10.2.1 (Android 4.3.1), kernel 3.0.8.
   holds `twl4030_musb_wake_lock` whenever USB power is present, wall
   charger included, so a plugged-in Nook never fully suspends (seen
   2026-11-29: suspended only after unplugging). B&N's own 2011 code,
-  so stock very likely behaved the same.
+  so stock very likely behaved the same. Since patch 0002
+  (2026-12-02), a Nook on a wall charger suspends: see the charger
+  driver's wake lock, below.
   Forum reports (2010-2012, anecdotal): the B&N cable's plug is 1-2
   mm longer and reaches extra contacts in the Nook's port.
 - **MyNook must switch on the chip's power management itself.**
@@ -201,8 +256,9 @@ Nook Color, CyanogenMod 10.2.1 (Android 4.3.1), kernel 3.0.8.
   asleep on a wall charger the battery netted only about 150 mA of
   the 500 (55% to 58% in 38 minutes). 0.2.11 set them all; since
   0.2.14 MyNook sets SmartReflex and `sleep_while_idle` but not off
-  mode (see off mode in idle, below). The DSP firmware isn't loaded
-  yet.
+  mode (see off mode in idle, below). The DSP firmware isn't loaded;
+  since 0.2.23 MyNook sets the DSP's domain itself (the DSP's domain,
+  below).
 - **The C1 trap: this kernel can't leave C1 while awake.** Traced
   2026-11-29 in CyanogenMod's tree (cm-11.0 branch), and the same code
   confirmed in the source the Nook really runs (p3, below):
@@ -225,8 +281,8 @@ Nook Color, CyanogenMod 10.2.1 (Android 4.3.1), kernel 3.0.8.
   idle), `CM_CLKSTST_CAM` = 1 (clock still active), `PM_PWSTST_CAM`
   = 3 (ON). Real suspend escapes it; awake and plugged-in idle never
   do, under CyanogenMod too, since it's the same kernel.
-- **Off mode in idle broke touch and the picture; cause not known
-  yet.** With the trap cut and both `enable_off_mode` and
+- **Off mode in idle broke touch and the picture; a likely cause
+  found.** With the trap cut and both `enable_off_mode` and
   `voltage_off_while_idle` on (0.2.13, 2026-11-29), the reader ran
   and drew frames to a blank screen, and the touch controller failed
   at every sleep (`cyttsp_early_suspend: Early suspend failed with
@@ -246,6 +302,63 @@ Nook Color, CyanogenMod 10.2.1 (Android 4.3.1), kernel 3.0.8.
     state`. Something in the core domain doesn't come back from a full
     power-off on this kernel. Next: our own build, with logging
     (kernel plan, Phase 3). 0.2.14 went back on.
+  - **A likely cause** (2026-12-01, from p3's `pm34xx.c`):
+    `omap3_enter_idle_bm` keeps PER (the peripheral domain, with the
+    GPIO banks) out of off whenever the chosen idle state leaves the
+    core domain on. But `omap_sram_idle` then keeps the core domain
+    on by itself whenever the display, USB, the GPU or DMA is busy,
+    and left PER's target at off; the GPIO banks' state is saved only
+    when both go down. So PER could power off unsaved and come back
+    with every GPIO an input, GPIO 36 (the supply of the panel and
+    the touch controller) among them. Patch 0004 holds PER in
+    retention for any idle in which the core domain stays on. Off
+    mode's first try with it passed (Verified, 2026-12-02); that this
+    was the cause isn't confirmed.
+- **The DSP's domain needs its target set by hand.** The kernel sets
+  every domain's target to "on" when it registers them, and later to
+  retention, but `omap_set_pwrdm_state` (`pm.c`) returns early for
+  `iva2_pwrdm`: the DSP's driver was to see to it, and that driver
+  needs firmware MyNook doesn't load. So the DSP's domain kept "on" as
+  its target and never reached retention, awake or asleep: the
+  "Could not enter target state" at every suspend. A new target
+  counts only from the domain's next sleep, and it had gone to sleep
+  at boot (0.2.22 set the target alone, and nothing changed). So
+  `rcS` does what the kernel's own "sleep switch" does for every
+  other domain: wakes the DSP's clock domain (`CM_CLKSTCTRL_IVA2` =
+  2), sets `PM_PWSTCTRL_IVA2` to retention, and lets the clock domain
+  sleep again (3). The DSP is held in reset with its clocks off, so
+  nothing in it is lost.
+- **A wall charger can leave the USB controller out of standby**
+  (2026-12-02). After a wall charger, the core domain missed its
+  target on every suspend until a restart or a computer connection,
+  and the Nook slept at about 26 mA instead of about 12: the night of
+  2026-12-01, 251 mAh over 9.5 hours. Seen 3 times in 4 tries.
+  adb couldn't show why, since connecting it is itself a computer
+  connection, so patch 0005 keeps the registers from each suspend
+  (`pm_debug/registers/1` going in, `2` coming out). Going into a
+  failed sleep, `CM_IDLEST1_CORE` bit 4 (`ST_HSOTGUSB_STDBY`) read 0:
+  the USB controller out of standby with nothing using it, which
+  holds the core domain up; in a clean sleep it reads 1. A computer
+  connection wakes the controller and puts it back to sleep, which
+  parks it in standby again; a wall charger never did either. Patch
+  0006 does that at a wall charger's plug-in and unplug, and logs the
+  bit before and after ("musb: wall charger in: standby 1, then 0").
+  What takes the controller out of standby isn't known.
+- **The charger driver needs the Nook awake for 2 seconds.** The
+  wake lock that kept a Nook on a wall charger from suspending (the
+  wall charger, above) was also, by accident, what let the charger
+  driver (`max8903_charger.c`) act: it switches charging on or off 2
+  seconds after it hears of a plug or unplug, on a timer an idle
+  processor may put off. Without the wake lock, a charger plugged
+  into a sleeping Nook might never start charging. Patch 0002 gives
+  the charger driver its own wake lock, held until charging is
+  switched, on an ordinary timer. Its first version, without that,
+  was on the Nook during the hang (Known issues); not shown to be the
+  cause.
+- **Build with `make os`, not `scripts/build-os.sh` alone.** The
+  script packs whatever reader binary is there; `make os` compiles it
+  first. 0.2.22 and 0.2.23 went to the Nook with their new `rcS` but
+  0.2.21's reader (2026-12-01).
 - **A screen off isn't a panel off.** Android's early suspend on
   this kernel only puts an empty picture up (`dsscomp_early_suspend`);
   the panel itself is powered down by Android's display service,
@@ -304,7 +417,7 @@ Nook Color, CyanogenMod 10.2.1 (Android 4.3.1), kernel 3.0.8.
   `commit=1` and has the kernel write file contents out after 1
   second.
 
-- **Unplugging doesn't wake a suspended Nook; plugging in does.** The power-supply uevent for an unplug only reached the reader at the next wake-up (the log shows them arriving late). And after a suspend while plugged in, USB stayed dead until a restart. MyNook re-arms the USB gadget after a real suspend. From 0.2.3 to 0.2.9 it also stayed awake while plugged in; since 0.2.10 it asks to suspend anyway, which is safe because the kernel's USB driver keeps a plugged-in Nook from fully suspending (the wall-charger Lesson above), so the unplug still arrives at once.
+- **Unplugging doesn't wake a suspended Nook; plugging in does.** The power-supply uevent for an unplug only reached the reader at the next wake-up (the log shows them arriving late). And after a suspend while plugged in, USB stayed dead until a restart. MyNook re-arms the USB gadget after a real suspend. From 0.2.3 to 0.2.9 it also stayed awake while plugged in; since 0.2.10 it asks to suspend anyway, which is safe because the kernel's USB driver keeps a plugged-in Nook from fully suspending (the wall-charger Lesson above), so the unplug still arrives at once. Since patch 0002 a Nook on a wall charger does suspend, and the unplug wakes it (2026-12-02: the charger driver handled it 2 seconds later).
 - **Read "plugged in" from `ac/online` and `usb/online`,** not the fuel gauge's status line: the status updates seconds after the uevent, so a plug-in looked like no change.
 
 - **Multitouch slots aren't always 0.** Under MyNook the Nook's touch driver put the first finger in slot 1; the reader only followed slot 0 and dropped every touch. It now follows whichever slot the first finger lands in, and reads the driver's current slot when it opens the device.

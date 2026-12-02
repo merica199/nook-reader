@@ -105,6 +105,8 @@ void mr_library_load(mr_library *lib, const char *state_path)
 	lib->set.dark = 1;
 	lib->set.light = -1;
 	lib->set.sleep_after = 2;
+	/* 60 Hz: about 12% less power reading, and no flicker */
+	lib->set.refresh = 1;
 
 	FILE *f = fopen(state_path, "r");
 	if (!f)

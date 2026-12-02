@@ -41,6 +41,7 @@
 #include <sys/mount.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/statvfs.h>
 #include <sys/time.h>
 #include <time.h>
 #include <unistd.h>
@@ -980,21 +981,33 @@ static int fb_usb_share(int on)
 /* ---- updates ---- */
 
 /*
- * A new MyNook arrives as two files in MyNook-update/ at the top of
- * the books drive (scripts/nook-update.sh puts them there):
+ * A new MyNook arrives in MyNook-update/ at the top of the books drive
+ * (scripts/nook-update.sh puts it there), as one image or both, each
+ * with its SHA-256 as shasum prints it:
  *
- *   uAltRam          the new system, as scripts/build-os.sh made it
- *   uAltRam.sha256   its SHA-256, as shasum prints it
+ *   uAltRam, uAltRam.sha256   the system, from scripts/build-os.sh
+ *   uAltImg, uAltImg.sha256   the kernel, from scripts/build-kernel.sh
  *
- * It's checked (U-Boot header, then the hash), written to the boot
- * partition under a new name, read back and checked again, and only
- * then swapped in. The version it replaces stays as uAltRam.old. The
- * update files are deleted before the restart, so it can't install
- * twice.
+ * Each is checked (a U-Boot header of the right type, then the hash),
+ * written to the boot partition under a new name, read back and
+ * checked again, and only once every one has passed are they swapped
+ * in. Each version replaced stays as .old (the one before that is
+ * deleted first, for room). The update files are deleted before the
+ * restart, so nothing installs twice.
  */
 #define UPDATE_DIR "MyNook-update"
 #define BOOT_DEV "/dev/mmcblk0p1"
 #define BOOT_DIR "/mnt/boot"
+
+/* The images an update can carry, with their U-Boot image types. */
+static const struct {
+	const char *name;
+	unsigned char type;	/* the header's byte 30 */
+} images[] = {
+	{ "uAltRam", 3 },	/* ramdisk: the system */
+	{ "uAltImg", 2 },	/* kernel */
+};
+#define N_IMAGES (int)(sizeof images / sizeof images[0])
 
 /* The SHA-256 of a file as 64 hex digits; -1 if unreadable. */
 static int file_sha256(const char *path, char hex[65])
@@ -1037,36 +1050,41 @@ static int copy_file(const char *src, const char *dst)
 	return ok ? 0 : -1;
 }
 
-static int fb_update(int install, char *msg, size_t n)
+/* Path of one file: dir/name plus suffix ("" for none). */
+static void upd_path(char *p, size_t n, const char *dir,
+		     const char *name, const char *suffix)
 {
-	const char *drive = getenv("MYNOOK_BOOKS_DIR");
-	char img[512], sum[512], want[80] = "", got[65];
-	if (!native || !drive)
-		return 0;
-	snprintf(img, sizeof img, "%s/" UPDATE_DIR "/uAltRam", drive);
-	snprintf(sum, sizeof sum, "%s/" UPDATE_DIR "/uAltRam.sha256", drive);
-	if (access(img, F_OK) != 0)
-		return 0;
-	if (!install)
-		return 1;
+	snprintf(p, n, "%s/%s%s", dir, name, suffix);
+}
+
+/*
+ * One image on the drive, checked: a U-Boot header (27 05 19 56) of
+ * the type given, matching its .sha256. 0 if good, with its hash in
+ * want; otherwise the reason in msg.
+ */
+static int check_image(const char *img, const char *sum,
+		       unsigned char type, char want[80],
+		       char *msg, size_t n)
+{
+	char got[65];
 
 	/* the expected hash: the first 64 characters of the .sha256 */
-	read_line(sum, want, sizeof want);
+	want[0] = '\0';
+	read_line(sum, want, 80);
 	want[64] = '\0';
 	if (strlen(want) != 64) {
 		snprintf(msg, n, "Update refused: no checksum file");
 		return -1;
 	}
 
-	/* a U-Boot image starts with 27 05 19 56 */
-	unsigned char magic[4] = { 0 };
+	unsigned char head[32] = { 0 };
 	FILE *f = fopen(img, "rb");
 	if (f) {
-		if (fread(magic, 1, 4, f) != 4)
-			magic[0] = 0;
+		if (fread(head, 1, sizeof head, f) != sizeof head)
+			head[0] = 0;
 		fclose(f);
 	}
-	if (memcmp(magic, "\x27\x05\x19\x56", 4) != 0) {
+	if (memcmp(head, "\x27\x05\x19\x56", 4) != 0 || head[30] != type) {
 		snprintf(msg, n, "Update refused: not a MyNook image");
 		return -1;
 	}
@@ -1075,6 +1093,42 @@ static int fb_update(int install, char *msg, size_t n)
 			 "Copy it again.");
 		return -1;
 	}
+	return 0;
+}
+
+static int fb_update(int install, char *msg, size_t n)
+{
+	const char *drive = getenv("MYNOOK_BOOKS_DIR");
+	char dir[512], img[N_IMAGES][600], sum[N_IMAGES][600];
+	char want[N_IMAGES][80], p[600], q[600], got[65];
+	int have[N_IMAGES] = { 0 }, any = 0;
+	if (!native || !drive)
+		return 0;
+	snprintf(dir, sizeof dir, "%s/" UPDATE_DIR, drive);
+	for (int i = 0; i < N_IMAGES; i++) {
+		upd_path(img[i], sizeof img[i], dir, images[i].name, "");
+		upd_path(sum[i], sizeof sum[i], dir, images[i].name,
+			 ".sha256");
+		have[i] = access(img[i], F_OK) == 0;
+		any |= have[i];
+	}
+	if (!any)
+		return 0;
+	if (!install)
+		return 1;
+
+	/* everything is checked before anything is written */
+	off_t need = 1 << 20;	/* a megabyte to spare */
+	for (int i = 0; i < N_IMAGES; i++) {
+		struct stat st;
+		if (!have[i])
+			continue;
+		if (check_image(img[i], sum[i], images[i].type, want[i],
+				msg, n) != 0)
+			return -1;
+		if (stat(img[i], &st) == 0)
+			need += st.st_size;
+	}
 
 	mkdir(BOOT_DIR, 0755);
 	if (mount(BOOT_DEV, BOOT_DIR, "vfat", 0, NULL) != 0) {
@@ -1082,28 +1136,73 @@ static int fb_update(int install, char *msg, size_t n)
 			 strerror(errno));
 		return -1;
 	}
-	int ok = copy_file(img, BOOT_DIR "/uAltRam.new") == 0 &&
-		 file_sha256(BOOT_DIR "/uAltRam.new", got) == 0 &&
-		 strcasecmp(got, want) == 0;
-	if (ok) {
-		unlink(BOOT_DIR "/uAltRam.old");
-		rename(BOOT_DIR "/uAltRam", BOOT_DIR "/uAltRam.old");
-		ok = rename(BOOT_DIR "/uAltRam.new",
-			    BOOT_DIR "/uAltRam") == 0;
-	} else {
-		unlink(BOOT_DIR "/uAltRam.new");
+	/* room: the versions two back go, then there must be space */
+	for (int i = 0; i < N_IMAGES; i++) {
+		if (!have[i])
+			continue;
+		upd_path(p, sizeof p, BOOT_DIR, images[i].name, ".old");
+		unlink(p);
+	}
+	struct statvfs fs;
+	int room = statvfs(BOOT_DIR, &fs) == 0 &&
+		   (off_t)fs.f_bavail * (off_t)fs.f_frsize >= need;
+	int ok = room, swapped = 0;
+
+	/* each written as .new, read back and checked */
+	for (int i = 0; ok && i < N_IMAGES; i++) {
+		if (!have[i])
+			continue;
+		upd_path(p, sizeof p, BOOT_DIR, images[i].name, ".new");
+		ok = copy_file(img[i], p) == 0 &&
+		     file_sha256(p, got) == 0 &&
+		     strcasecmp(got, want[i]) == 0;
+	}
+	/* then swapped in, the current one kept as .old */
+	for (int i = 0; i < N_IMAGES; i++) {
+		if (!have[i])
+			continue;
+		upd_path(p, sizeof p, BOOT_DIR, images[i].name, ".new");
+		upd_path(q, sizeof q, BOOT_DIR, images[i].name, "");
+		if (!ok) {
+			unlink(p);
+			continue;
+		}
+		char old[600];
+		upd_path(old, sizeof old, BOOT_DIR, images[i].name, ".old");
+		rename(q, old);
+		if (rename(p, q) != 0) {
+			/* put the current one back */
+			rename(old, q);
+			ok = 0;
+		} else {
+			swapped++;
+		}
+		fprintf(stderr, "update: %s %s\n", images[i].name,
+			ok ? "installed" : "failed");
 	}
 	sync();
 	umount(BOOT_DIR);
+	if (!room) {
+		snprintf(msg, n, "Update failed: no room on the boot "
+			 "partition; the current version is unchanged");
+		return -1;
+	}
 	if (!ok) {
-		snprintf(msg, n, "Update failed writing the boot partition; "
+		snprintf(msg, n, swapped ?
+			 "Update only partly installed; restart, and if "
+			 "MyNook won't start, see the user guide" :
+			 "Update failed writing the boot partition; "
 			 "the current version is unchanged");
 		return -1;
 	}
 
 	/* never install the same update twice */
-	unlink(img);
-	unlink(sum);
+	for (int i = 0; i < N_IMAGES; i++) {
+		if (!have[i])
+			continue;
+		unlink(img[i]);
+		unlink(sum[i]);
+	}
 	sync();
 	snprintf(msg, n, "MyNook updated. Restarting...");
 	return 1;
