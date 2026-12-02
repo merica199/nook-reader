@@ -1,0 +1,32 @@
+omap3 hwmod: the camera's interface clock under software control
+
+At boot, hwmod _setup enables every interface clock not marked
+OCPIF_SWSUP_IDLE and never disables it. For the ISP MMU's cam_ick
+that keeps the camera clock domain's use count above zero for good,
+so its autodeps stay: the camera domain may sleep only with the
+processor's (CM_SLEEPDEP_CAM 2) and wakes with it (PM_WKDEP_CAM 6).
+While the camera domain is on, omap3_enter_idle_bm allows nothing
+below C1, and C1 keeps the processor's domain on, so neither ever
+sleeps. MyNook's startup script cut the ties by writing those two
+registers (0.2.14). Marked OCPIF_SWSUP_IDLE, cam_ick is on only while
+the module is enabled, and when _setup idles it the clock domain's
+use count reaches zero and the kernel drops the ties itself. The
+Nook Color has no camera.
+
+--- a/arch/arm/mach-omap2/omap_hwmod_3xxx_data.c	2014-06-05 21:45:46
++++ b/arch/arm/mach-omap2/omap_hwmod_3xxx_data.c	2026-12-01 10:22:02
+@@ -1315,6 +1315,14 @@
+ 	.addr		= omap3xxx_ispmmu_addrs,
+ 	.addr_cnt	= ARRAY_SIZE(omap3xxx_ispmmu_addrs),
+ 	.user		= OCP_USER_MPU | OCP_USER_SDMA,
++	/*
++	 * MyNook: without this, _setup enables cam_ick for good, which
++	 * ties the camera's clock domain to the processor's for good
++	 * (its autodeps), and the idle driver then allows nothing
++	 * below C1. Software-controlled, the clock is on only while the
++	 * module is enabled, and the ties go when it's idled.
++	 */
++	.flags		= OCPIF_SWSUP_IDLE,
+ };
+ static struct omap_hwmod_ocp_if *omap3xxx_ispmmu_slaves[] = {
+ 	&omap3xxx_l3__ispmmu,

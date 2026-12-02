@@ -1,0 +1,41 @@
+omap3 pm: keep the registers from each suspend
+
+pm_debug can show the power and clock registers only as they are
+now (registers/current), and adb, the way to read them, needs a USB
+connection, which itself changes the USB block's state. On
+2026-12-02 a wall charger left the Nook's CORE domain unable to
+reach retention on every suspend until a restart or a computer
+connection (docs/notes.md), and nothing could show what was holding
+it. The registers are now saved as the chip goes to sleep
+(registers/1) and as it wakes (registers/2), using pm-debug.c's own
+register sets, which nothing in this kernel called. Each suspend
+overwrites them; costs one register read pass per suspend.
+
+--- a/arch/arm/mach-omap2/pm34xx.c	2026-12-02 10:01:34
++++ b/arch/arm/mach-omap2/pm34xx.c	2026-12-02 10:01:34
+@@ -633,7 +633,15 @@
+ 
+ 	omap3_intc_suspend();
+ 
++	/*
++	 * MyNook: the power and clock registers as the chip goes
++	 * to sleep (pm_debug/registers/1) and as it wakes
++	 * (registers/2), kept until the next suspend: what kept a
++	 * domain from its target shows there after the fact.
++	 */
++	pm_dbg_regset_save(1);
+ 	omap_sram_idle(true);
++	pm_dbg_regset_save(2);
+ 
+ restore:
+ 	/* Restore next_pwrsts */
+@@ -1065,6 +1073,9 @@
+ 	}
+ 
+ 	omap3_save_scratchpad_contents();
++	/* MyNook: room for the suspend's registers (above) */
++	pm_dbg_regset_init(1);
++	pm_dbg_regset_init(2);
+ 	omap_pm_is_ready_status = true;
+ err1:
+ 	return ret;

@@ -1,0 +1,133 @@
+twl4030-usb, max8903: let a Nook on a wall charger sleep
+
+For every USB event except "nothing plugged in", twl4030-usb powered
+the USB PHY and took twl4030_musb_wake_lock, a dedicated charger
+(USB_EVENT_CHARGER) included. A charger has no USB link to keep up,
+but the wake lock kept the whole Nook from suspending for as long as
+it charged: idle with the screen off (about 25 mA) instead of asleep
+(about 12 mA). A charger is now handled like nothing plugged in, PHY
+off and wake lock let go. A computer (USB_EVENT_VBUS) is unchanged.
+
+That wake lock was also, by accident, what let the charger driver
+(max8903) act: it switches charging on or off from a work item 2
+seconds after it hears of a plug or unplug, on a deferrable timer,
+and with nothing holding the Nook up it could suspend first, so a
+charger plugged into a sleeping Nook might never start charging, and
+an unplug was only acted on at the next wake. max8903 now holds its
+own wake lock from the event until the work has run, on an ordinary
+timer (an idle CPU may put a deferrable one off indefinitely).
+
+The first version (2026-12-01) had only the twl4030-usb half; the
+Nook it ran on hung once on 2026-12-02, and whether that version
+caused it is not known (docs/notes.md).
+
+--- a/drivers/usb/otg/twl4030-usb.c	2014-06-05 21:45:46
++++ b/drivers/usb/otg/twl4030-usb.c	2026-12-01 10:21:21
+@@ -578,7 +578,15 @@
+ 		 * USB_LINK_VBUS state.  musb_hdrc won't care until it
+ 		 * starts to handle softconnect right.
+ 		 */
+-		if (status == USB_EVENT_NONE) {
++		/*
++		 * MyNook: a wall charger (USB_EVENT_CHARGER) needs no USB
++		 * link, so it's treated like nothing plugged in: the PHY
++		 * off and the wake lock let go, so the Nook can suspend
++		 * while it charges. The charger driver still hears of it
++		 * below, and an unplug still raises this interrupt.
++		 */
++		if (status == USB_EVENT_NONE ||
++		    status == USB_EVENT_CHARGER) {
+ 			twl4030_phy_suspend(twl, 0);
+ 
+ 			if(wake_lock_active(&usb_lock))
+@@ -604,7 +612,9 @@
+ 
+ 	status = twl4030_usb_linkstat(twl);
+ 	if (status >= 0) {
+-		if (status == USB_EVENT_NONE) {
++		/* MyNook: a charger needs no PHY (see twl4030_usb_irq) */
++		if (status == USB_EVENT_NONE ||
++		    status == USB_EVENT_CHARGER) {
+ 			__twl4030_phy_power(twl, 0);
+ 			twl->asleep = 1;
+ 		} else {
+--- a/drivers/power/max8903_charger.c	2026-12-02 11:39:45
++++ b/drivers/power/max8903_charger.c	2026-12-02 11:40:20
+@@ -39,6 +39,7 @@
+ #include <linux/power/max8903.h>
+ #include <linux/i2c/twl.h>
+ #include <linux/usb/otg.h>
++#include <linux/wakelock.h>
+ 
+ #define MODULE_TAG "MAX8903"
+ 
+@@ -98,6 +99,12 @@
+ 	struct power_supply usb;
+ 	struct power_supply adapter;
+ 	struct delayed_work usb_work;
++	/*
++	 * MyNook: held from a plug or unplug until charging is
++	 * switched to match (max8903_usb_charger_work), so a
++	 * sleeping Nook stays up long enough to do it.
++	 */
++	struct wake_lock wake_lock;
+ };
+ 
+ /*~CEN control*/
+@@ -285,6 +292,7 @@
+ 
+ //	cancel_delayed_work_sync(&di->usb_work);
+ //	cancel_delayed_work(&di->usb_work);
++	wake_lock(&di->wake_lock);
+ 	if(0 !=	schedule_delayed_work(&di->usb_work, HZ*2))
+ 	{
+ 		DBGPRINT("%s: work already in queue\n", __func__);
+@@ -299,6 +307,9 @@
+ {
+ 	struct max8903_charger *di = container_of(work, struct max8903_charger, usb_work.work);
+ 	max8903_charger_enable(di);
++	/* MyNook: unless another plug or unplug came meanwhile */
++	if (!delayed_work_pending(&di->usb_work))
++		wake_unlock(&di->wake_lock);
+ }
+ 
+ static irqreturn_t max8903_fault_interrupt(int irq, void *_di)
+@@ -452,6 +463,7 @@
+ 		DBGPRINT("%s: %ld\n", __func__, detected_event);
+ 		return;
+ 	}
++	wake_lock(&di->wake_lock);
+ 	if(0 !=	schedule_delayed_work(&di->usb_work, HZ*5))
+ 	{
+ 		DBGPRINT("%s: work already in queue\n", __func__);
+@@ -657,7 +669,13 @@
+ 	}
+ 
+ 	/* Register charger work. */
+-	INIT_DELAYED_WORK_DEFERRABLE(&mc->usb_work, max8903_usb_charger_work);
++	/*
++	 * MyNook: not deferrable: an idle CPU may put a deferrable
++	 * timer off indefinitely, with the wake lock holding the
++	 * Nook up waiting for it.
++	 */
++	wake_lock_init(&mc->wake_lock, WAKE_LOCK_SUSPEND, "max8903");
++	INIT_DELAYED_WORK(&mc->usb_work, max8903_usb_charger_work);
+ 
+ 	/* Register notification callback. */
+ 	mc->nb.notifier_call = twl6030_usb_notifier_call;
+@@ -681,6 +699,7 @@
+ 
+ exitn:
+ 	cancel_delayed_work_sync(&mc->usb_work);
++	wake_lock_destroy(&mc->wake_lock);
+ 	sysfs_remove_group(&pdev->dev.kobj, &max8903_attr_group);
+ 
+ exitd:
+@@ -723,6 +742,7 @@
+ 	sysfs_remove_group(&pdev->dev.kobj, &max8903_attr_group);
+ 	otg_unregister_notifier(mc->otg, &mc->nb);
+ 	cancel_delayed_work_sync(&mc->usb_work);
++	wake_lock_destroy(&mc->wake_lock);
+ 
+ 	gpio_free(mc->max8903_gpio_chg_uok);
+ 	gpio_free(mc->max8903_gpio_chg_dok);
