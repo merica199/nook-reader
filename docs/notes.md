@@ -135,11 +135,12 @@ Nook Color, CyanogenMod 10.2.1 (Android 4.3.1), kernel 3.0.8.
   beyond its noise (screen off 25 mA, against 23 to 26). Asleep: not
   measured yet; the night after was spoiled by the wall charger
   (Lessons, the USB controller out of standby).
-- **2026-12-02, the Wi-Fi chip off** (0.2.24): the WL1271 had been
-  powered all along with no driver (`vwl1271`, GPIO 22, high). `rcS`
-  unbinds its SD controller (`omap_hsmmc.2`); it now logs "Wi-Fi
-  chip: disabled", and GPIO 22 reads low. Its saving: not measured
-  yet.
+- **2026-12-02, the Wi-Fi chip off** (0.2.24): wrong, see Known
+  issues (2026-12-03). The WL1271 had been powered all along with no
+  driver (`vwl1271`, GPIO 22, high). `rcS` logs "Wi-Fi chip:
+  disabled" and GPIO 22 read low at boot, but its unbind of
+  `omap_hsmmc.2` never ran, and the chip was back on by the next
+  morning.
 - **2026-12-02, updates carry the kernel** (0.2.24,
   `scripts/nook-update.sh --kernel-only`): three kernels installed
   over the drive, each logged "update: uAltImg installed" and
@@ -157,8 +158,31 @@ Nook Color, CyanogenMod 10.2.1 (Android 4.3.1), kernel 3.0.8.
   up to 49 seconds and the wakes between them, no touch errors, GPIO
   36 "out hi". Fully off: the core domain 7 times, PER 89, the
   processor 570, the display 539. Only `iva2_pwrdm` missed its target
-  (`rcS` asks for retention, suspend for off). Long sleeps and the
-  drain not checked yet.
+  (`rcS` asks for retention, suspend for off).
+- **2026-12-03, off mode asleep overnight: 7.6 mA** (0.2.24, the same
+  start as the first try, 12:48 PM 2026-12-02; 74.0 mAh over 9.8
+  hours, 9:00 PM to 6:47 AM), against retention's 11.6 on 0.2.21.
+  One real suspend all night ("Suspended for 35194.446 seconds"), 15
+  since the start, the core domain fully off 16 times, no hang, the
+  picture and touch fine on waking. `iva2_pwrdm` sat in retention
+  (its first and only sleep since the start) and missed off at each
+  suspend, as before. The Wi-Fi chip was powered in the morning
+  (GPIO 22 "out hi"), so probably all night. Two changes at once
+  against 11.6 (off mode, and the DSP in retention), so this doesn't
+  say how much each saved.
+- **2026-12-04, retention asleep overnight: 13.1 mA** (0.2.24, the
+  same build and the same powered Wi-Fi chip as off mode's night;
+  160.0 mAh over 12.2 hours, 8:34 PM to 8:46 AM). One suspend all
+  night, and every domain reached its target ("Successfully put all
+  powerdomains", the DSP's included, for the first time). Retention's
+  daytime sleeps the same day: 12.0 to 14.8 mA. So off mode (7.6)
+  takes about 40% off retention, one night against one night. The
+  DSP in retention saved nothing measurable (13.1 against 0.2.21's
+  11.6, within the night-to-night spread). Waking takes the same
+  either way (display 388 ms, first frame about 480 ms).
+- **2026-12-03, a wall charger asleep:** 481 mA net into the battery
+  (1836 to 3337 mAh, 7:11 to 10:18 AM, 62% to 98%), against about
+  150 on the Mac with the screen on.
 
 ## Not yet verified
 
@@ -186,10 +210,10 @@ Nook Color, CyanogenMod 10.2.1 (Android 4.3.1), kernel 3.0.8.
   and on a wall charger (minutes only so far, at 400 to 450 mA; on a
   wall charger, really suspended, about 500 mA for 19 minutes since
   patch 0002).
-- **The drain asleep with the DSP in retention and the Wi-Fi chip
-  off** (0.2.24), against 11.6 mA; then off mode overnight.
-- **That a wall charger no longer stalls the core domain** beyond one
-  try (patch 0006), and what took the USB controller out of standby.
+- **The drain asleep in retention with the DSP in retention**
+  (0.2.24), against 11.6 mA: the night planned for 2026-12-02 ran in
+  off mode instead (no restart before bed). And either mode with the
+  Wi-Fi chip really off.
 - **That patch 0004 is what made off mode work:** off mode wasn't
   tried on MyNook's kernel without it.
 - **Speed** on the Nook: opening books, the dictionary lookup, drawing covers, and color frames (three table lookups a pixel instead of one).
@@ -197,6 +221,22 @@ Nook Color, CyanogenMod 10.2.1 (Android 4.3.1), kernel 3.0.8.
 
 ## Known issues
 
+- **A wall charger still stalls the core domain** (2026-12-03, patch
+  0006's second try, a fail). The charger was plugged in as the Nook
+  started (`max8903`: "Charger detected at boot"), so 0006's plug-in
+  step never ran. At the unplug it ran and logged "musb: wall charger
+  out: standby 0, then 0": cycling the controller didn't park it. The
+  next two sleeps missed the core domain's retention (about 22 mA
+  for 1.8 hours) until a computer connection at 12:58 PM parked it.
+  0006 has one pass and one fail; what takes the controller out of
+  standby is still unknown.
+- **The Wi-Fi chip is powered after all** (found 2026-12-03): the
+  SD controllers' driver (`omap_hsmmc`) has no `unbind` file under
+  this kernel, so `rcS`'s unbind fails at every start ("can't create
+  .../omap_hsmmc/unbind: nonexistent directory"). GPIO 22 reads low
+  at boot and high later; when it comes back on (perhaps the SD
+  controller powering the card up again at each wake) isn't checked.
+  The fix belongs in the kernel: don't register the third SD slot.
 - **0.2.6 and earlier skipped the passcode on a cold start** (found 2026-11-24 by powering off and on): the reader started straight into the book. 0.2.7 starts at the lock screen. Also fixed in 0.2.8: adb was on whenever plugged in, even locked, and its shell could delete the state file and with it the passcode; adb is now off unless turned on, and the state file is root's alone.
 - **Plugging in or unplugging while asleep lights the screen after about 3 seconds** (2026-11-24, 0.2.4 and 0.2.5). Parked: it works, and it doesn't affect reading. What's known: the charger driver takes about 1 second to report a plug-in (the log shows a first power-supply uevent, then "plugged in" ~0.95 s later); once MyNook hears of it, it asks for the display within ~50 ms. 0.2.5 makes plugged-in sleep backlight-only and logs how long the display really takes to wake (`wait_for_fb_wake`); that log hasn't been read yet, and is the place to start.
 
