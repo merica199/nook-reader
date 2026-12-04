@@ -183,6 +183,12 @@ Nook Color, CyanogenMod 10.2.1 (Android 4.3.1), kernel 3.0.8.
 - **2026-12-03, a wall charger asleep:** 481 mA net into the battery
   (1836 to 3337 mAh, 7:11 to 10:18 AM, 62% to 98%), against about
   150 on the Mac with the screen on.
+- **2026-12-04, 0.2.25 starts** (patches 0001 to 0007): off mode on
+  by default ("off mode: on"), the DSP's target off and the domain
+  already off at boot (`PM_PWSTST_IVA2` 0), GPIO 22 "out lo" with no
+  `omap_hsmmc.2`, the system and the books mounted as before.
+  Retention for one start: `adb shell touch
+  /data/local/tmp/mynook-retention`, then restart.
 
 ## Not yet verified
 
@@ -210,10 +216,12 @@ Nook Color, CyanogenMod 10.2.1 (Android 4.3.1), kernel 3.0.8.
   and on a wall charger (minutes only so far, at 400 to 450 mA; on a
   wall charger, really suspended, about 500 mA for 19 minutes since
   patch 0002).
-- **The drain asleep in retention with the DSP in retention**
-  (0.2.24), against 11.6 mA: the night planned for 2026-12-02 ran in
-  off mode instead (no restart before bed). And either mode with the
-  Wi-Fi chip really off.
+- **0.2.25 asleep overnight** (off mode, the DSP off, the Wi-Fi chip
+  off), against 7.6 mA; and that GPIO 22 stays low through sleeps.
+- **Patch 0006, reworked** (2026-12-04): at each suspend, the USB
+  controller's standby bit checked and standby forced if it reads 0
+  ("usb otg: out of standby going to sleep", then "standby forced").
+  Not yet met a wall charger.
 - **That patch 0004 is what made off mode work:** off mode wasn't
   tried on MyNook's kernel without it.
 - **Speed** on the Nook: opening books, the dictionary lookup, drawing covers, and color frames (three table lookups a pixel instead of one).
@@ -222,7 +230,8 @@ Nook Color, CyanogenMod 10.2.1 (Android 4.3.1), kernel 3.0.8.
 ## Known issues
 
 - **A wall charger still stalls the core domain** (2026-12-03, patch
-  0006's second try, a fail). The charger was plugged in as the Nook
+  0006's second try, a fail; 0006 reworked in 0.2.25, not yet
+  verified). The charger was plugged in as the Nook
   started (`max8903`: "Charger detected at boot"), so 0006's plug-in
   step never ran. At the unplug it ran and logged "musb: wall charger
   out: standby 0, then 0": cycling the controller didn't park it. The
@@ -230,13 +239,13 @@ Nook Color, CyanogenMod 10.2.1 (Android 4.3.1), kernel 3.0.8.
   for 1.8 hours) until a computer connection at 12:58 PM parked it.
   0006 has one pass and one fail; what takes the controller out of
   standby is still unknown.
-- **The Wi-Fi chip is powered after all** (found 2026-12-03): the
+- **The Wi-Fi chip is powered after all** (found 2026-12-03; fixed in
+  0.2.25 by patch 0007, which leaves the slot out): the
   SD controllers' driver (`omap_hsmmc`) has no `unbind` file under
   this kernel, so `rcS`'s unbind fails at every start ("can't create
   .../omap_hsmmc/unbind: nonexistent directory"). GPIO 22 reads low
   at boot and high later; when it comes back on (perhaps the SD
   controller powering the card up again at each wake) isn't checked.
-  The fix belongs in the kernel: don't register the third SD slot.
 - **0.2.6 and earlier skipped the passcode on a cold start** (found 2026-11-24 by powering off and on): the reader started straight into the book. 0.2.7 starts at the lock screen. Also fixed in 0.2.8: adb was on whenever plugged in, even locked, and its shell could delete the state file and with it the passcode; adb is now off unless turned on, and the state file is root's alone.
 - **Plugging in or unplugging while asleep lights the screen after about 3 seconds** (2026-11-24, 0.2.4 and 0.2.5). Parked: it works, and it doesn't affect reading. What's known: the charger driver takes about 1 second to report a plug-in (the log shows a first power-supply uevent, then "plugged in" ~0.95 s later); once MyNook hears of it, it asks for the display within ~50 ms. 0.2.5 makes plugged-in sleep backlight-only and logs how long the display really takes to wake (`wait_for_fb_wake`); that log hasn't been read yet, and is the place to start.
 

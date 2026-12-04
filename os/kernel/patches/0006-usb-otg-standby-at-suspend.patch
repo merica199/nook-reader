@@ -1,0 +1,140 @@
+omap3 pm: force the USB OTG controller into standby at suspend
+
+After a wall charger the CORE power domain could miss retention on
+every suspend until a computer connection: the Nook slept at about
+22 to 26 mA instead of about 12 (docs/notes.md, 2026-12-01 to 03).
+Patch 0005's registers showed why: going into those suspends,
+CM_IDLEST1_CORE's ST_HSOTGUSB_STDBY was 0, the USB OTG controller
+out of standby with nothing using it.
+
+The first version of this patch cycled the musb device's runtime PM
+at a wall charger's plug and unplug. It passed once and failed once
+("standby 0, then 0"), and it never ran for a charger plugged in as
+the Nook started. The reason it could fail: the module's hwmod is
+HWMOD_SWSUP_MSTANDBY, so while the hwmod is enabled its MIDLEMODE is
+"no standby" and only the hwmod's idle (the glue device's runtime
+suspend) sets it to force standby; whatever keeps the glue awake
+keeps the controller out of standby, and this kernel's omap_device
+doesn't idle a runtime-active device at system suspend.
+
+So the check moves to omap3_pm_suspend, the last step before the
+chip sleeps, whatever the cause: if the standby bit reads 0, the
+glue's runtime state is logged (to find what holds it), and if the
+module is enabled its MIDLEMODE is set to force standby, waited on
+for up to 1 ms, and put back as it was on waking. A clean suspend
+reads 1 and does nothing. Nothing can be using USB here: a computer
+connection holds a wake lock, so the Nook doesn't suspend on one.
+
+--- a/arch/arm/mach-omap2/pm34xx.c	2026-12-04 08:56:37
++++ b/arch/arm/mach-omap2/pm34xx.c	2026-12-04 08:56:52
+@@ -32,6 +32,8 @@
+ #include <trace/events/power.h>
+ 
+ #include <plat/sram.h>
++#include <plat/omap_hwmod.h>
++#include <plat/omap_device.h>
+ #include "clockdomain.h"
+ #include "powerdomain.h"
+ #include <plat/serial.h>
+@@ -611,6 +613,78 @@
+ }
+ 
+ #ifdef CONFIG_SUSPEND
++/*
++ * MyNook: the USB OTG controller can be left out of standby with
++ * nothing using it, most often after a wall charger, and while it
++ * is, the CORE domain can't reach its target: the Nook sleeps at
++ * about twice its usual drain until a computer connection (notes,
++ * 2026-12-01 to 03). The module is marked HWMOD_SWSUP_MSTANDBY, so
++ * while its hwmod is enabled, MIDLEMODE stays "no standby" whatever
++ * the driver writes; only the hwmod's idle (the glue's runtime
++ * suspend) lets it go, and this kernel's omap_device doesn't idle
++ * it at system suspend. So, going into each suspend: if the standby
++ * bit (CM_IDLEST1_CORE ST_HSOTGUSB_STDBY) reads 0 with the module
++ * enabled, MIDLEMODE is set to force standby, and put back on
++ * waking. Logged, with what holds the glue awake, when it acts.
++ */
++static struct omap_hwmod *mynook_otg;
++static u32 mynook_otg_sysc;
++static bool mynook_otg_forced;
++
++static void mynook_otg_standby(void)
++{
++	struct omap_hwmod *oh = mynook_otg;
++	struct device *dev;
++	u16 offs;
++	u32 v;
++	int us;
++
++	mynook_otg_forced = false;
++	if (!oh || !oh->class->sysc)
++		return;
++	if (omap2_cm_read_mod_reg(CORE_MOD, CM_IDLEST1) &
++	    OMAP3430ES2_ST_HSOTGUSB_STDBY_MASK)
++		return;
++
++	dev = oh->od ? &oh->od->pdev.dev : NULL;
++	pr_info("usb otg: out of standby going to sleep: hwmod %d, "
++		"glue usage %d, children %d, %s\n", oh->_state,
++		dev ? atomic_read(&dev->power.usage_count) : -1,
++		dev ? atomic_read(&dev->power.child_count) : -1,
++		!dev ? "no device" :
++		dev->power.runtime_status == RPM_ACTIVE ? "active" :
++		dev->power.runtime_status == RPM_SUSPENDED ?
++		"suspended" : "changing");
++	/* its registers can be reached only while it's enabled */
++	if (oh->_state != _HWMOD_STATE_ENABLED)
++		return;
++
++	offs = oh->class->sysc->sysc_offs;
++	mynook_otg_sysc = omap_hwmod_read(oh, offs);
++	v = mynook_otg_sysc;
++	v &= ~(0x3 << oh->class->sysc->sysc_fields->midle_shift);
++	omap_hwmod_write(v, oh, offs);
++	mynook_otg_forced = true;
++
++	for (us = 0; us < 1000; us += 10) {
++		if (omap2_cm_read_mod_reg(CORE_MOD, CM_IDLEST1) &
++		    OMAP3430ES2_ST_HSOTGUSB_STDBY_MASK)
++			break;
++		udelay(10);
++	}
++	pr_info("usb otg: standby forced: %s after %d us\n",
++		us < 1000 ? "in standby" : "still out", us);
++}
++
++static void mynook_otg_restore(void)
++{
++	if (!mynook_otg_forced)
++		return;
++	omap_hwmod_write(mynook_otg_sysc, mynook_otg,
++			 mynook_otg->class->sysc->sysc_offs);
++	mynook_otg_forced = false;
++}
++
+ static int omap3_pm_suspend(void)
+ {
+ 	struct power_state *pwrst;
+@@ -639,9 +713,11 @@
+ 	 * (registers/2), kept until the next suspend: what kept a
+ 	 * domain from its target shows there after the fact.
+ 	 */
++	mynook_otg_standby();
+ 	pm_dbg_regset_save(1);
+ 	omap_sram_idle(true);
+ 	pm_dbg_regset_save(2);
++	mynook_otg_restore();
+ 
+ restore:
+ 	/* Restore next_pwrsts */
+@@ -1076,6 +1152,10 @@
+ 	/* MyNook: room for the suspend's registers (above) */
+ 	pm_dbg_regset_init(1);
+ 	pm_dbg_regset_init(2);
++#ifdef CONFIG_SUSPEND
++	/* MyNook: the USB controller checked at each suspend */
++	mynook_otg = omap_hwmod_lookup("usb_otg_hs");
++#endif
+ 	omap_pm_is_ready_status = true;
+ err1:
+ 	return ret;

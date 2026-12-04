@@ -64,13 +64,11 @@ klogd
 #   sleep_while_idle        idle may use the deeper states
 #   smartreflex autocomp    each supply runs at the lowest voltage
 #                           this chip needs
-# Not enable_off_mode (or voltage_off_while_idle, which only matters
-# with it), though CyanogenMod sets it: parts of the chip would power
-# fully off in idle, not just hold at low voltage (retention). With
-# both on (0.2.13) the touch controller failed (cyttsp_early_suspend,
-# error -5) and the screen stayed blank on waking; the cause isn't
-# known yet (docs/notes.md, Lessons). CyanogenMod never met this: it
-# never got past C1 (the trap below).
+# Off mode (enable_off_mode, below) only with MyNook's own kernel:
+# under CyanogenMod's (0.2.13) the touch controller failed
+# (cyttsp_early_suspend, error -5) and the screen stayed blank on
+# waking, which os/kernel/patches/0004 cured. Not
+# voltage_off_while_idle, which CyanogenMod also sets.
 # CyanogenMod also loads the DSP's firmware (baseimage.dof) so its
 # driver can power the DSP down; MyNook doesn't (see the DSP, below).
 mkdir -p /sys/kernel/debug
@@ -111,7 +109,7 @@ devmem 0x48306fc8 32 0
 echo "camera ties: sleep $(devmem 0x48004f44 32)," \
 	"wake $(devmem 0x48306fc8 32)"
 # The DSP's power domain never left "on" as its target, so it never
-# reached retention, awake or asleep (2026-12-01). The kernel sets
+# slept, awake or asleep (2026-12-01). The kernel sets
 # every domain's target to "on" when it registers them, and later to
 # retention, but for the DSP's it does nothing (omap_set_pwrdm_state
 # in pm.c returns early for iva2_pwrdm): the DSP's driver was to see
@@ -120,12 +118,16 @@ echo "camera ties: sleep $(devmem 0x48004f44 32)," \
 # here, behind the kernel's back; since the kernel never touches it,
 # it stays. The DSP is held in reset with its clocks off (it never
 # ran), so nothing in it is lost.
-#   PM_PWSTCTRL_IVA2   0x483060e0  was 0x00ff0f07 (on); 0x00ff0f05 is
-#                                  retention, all else the same
+#   PM_PWSTCTRL_IVA2   0x483060e0  was 0x00ff0f07 (on); 0x00ff0f04 is
+#                                  off, all else the same
 #   CM_CLKSTCTRL_IVA2  0x48004048  2 wakes the DSP's clock domain, 3
 #                                  lets the hardware put it to sleep
 #   PM_PWSTST_IVA2     0x483060e4  its state now: low 2 bits 1 is
-#                                  retention, 2 inactive, 3 on
+#                                  retention, 0 off, 2 inactive, 3 on
+# Off, not retention (since 0.2.25): asleep in off mode every other
+# domain's target is off, and the kernel logged the DSP's retention as
+# a miss at every suspend. In retention the DSP's domain may still go
+# off on its own.
 # A new target counts only from the domain's next sleep, and it went
 # to sleep at boot (0.2.22 set the target alone, and the domain stayed
 # inactive). So, as the kernel does for every other domain
@@ -136,33 +138,35 @@ n=0
 while [ $(( $(devmem 0x483060e4 32) & 3 )) -ne 3 ] && [ $n -lt 100 ]; do
 	n=$((n + 1))
 done
-devmem 0x483060e0 32 0x00ff0f05
+devmem 0x483060e0 32 0x00ff0f04
 devmem 0x48004048 32 3
 echo "DSP: target $(devmem 0x483060e0 32), woke after $n checks," \
 	"state $(devmem 0x483060e4 32)"
-# The Wi-Fi chip (a TI WL1271 on the third SD controller) was powered
-# up all the time (2026-12-01): at boot that controller (omap_hsmmc.2)
-# switches the chip's supply on (vwl1271, GPIO 22) to see what's
-# there, finds it, and keeps it on, though MyNook loads no Wi-Fi
-# driver. Unbinding the controller powers the chip down. The books
-# and the system are on omap_hsmmc.1, untouched. (A MyNook with Wi-Fi
-# would leave this out.)
-HSMMC=/sys/bus/platform/drivers/omap_hsmmc
-[ -e $HSMMC/omap_hsmmc.2 ] && echo omap_hsmmc.2 > $HSMMC/unbind
+# The Wi-Fi chip (a TI WL1271 on the third SD controller) is kept
+# off by MyNook's kernel, which leaves that SD slot out
+# (os/kernel/patches/0007): nothing switches its supply (vwl1271,
+# GPIO 22) on. Logged here; the kernel's own GPIO list
+# (/sys/kernel/debug/gpio) shows it later.
 for r in /sys/class/regulator/regulator.*; do
 	[ "$(cat $r/name)" = vwl1271 ] && echo "Wi-Fi chip: $(cat $r/state)"
 done
-# Off mode, for one start only, while it's being tested: adb's shell
-# leaves the flag (touch /data/local/tmp/mynook-offmode), and it's
-# deleted here before anything else, so the next start is back to
-# retention whatever happens. Needs MyNook's kernel with
-# os/kernel/patches/0004.
-OFFMODE=/data/local/tmp/mynook-offmode
-if [ -e $OFFMODE ]; then
-	rm -f $OFFMODE
+# Off mode: asleep, most of the chip powers fully off instead of
+# holding at low voltage (retention): 7.6 mA overnight against 13.1
+# (2026-12-03 and 04). The default since 0.2.25, with MyNook's kernel
+# only (it needs os/kernel/patches/0004). Retention for one start:
+# adb's shell leaves the flag (touch /data/local/tmp/mynook-retention),
+# and it's deleted here before anything else, so the next start is
+# back to off mode whatever happens.
+RETENTION=/data/local/tmp/mynook-retention
+if [ -e $RETENTION ]; then
+	rm -f $RETENTION
 	sync
+	echo "off mode: no, retention this start only"
+elif ! grep -q -- -mynook /proc/version; then
+	echo "off mode: no, not MyNook's kernel"
+else
 	echo 1 > $PM/enable_off_mode
-	echo "off mode: on, this start only"
+	echo "off mode: on"
 fi
 
 mount -t ext4 -o ro /dev/mmcblk0p5 /system

@@ -1,0 +1,36 @@
+encore: leave out the Wi-Fi chip's SD slot
+
+The Nook Color's WL1271 Wi-Fi chip sits on the third SD controller
+(MMC3, omap_hsmmc.2). MyNook loads no Wi-Fi driver, yet the chip's
+supply (the vwl1271 fixed regulator, GPIO 22) was found on
+(2026-12-03, /sys/kernel/debug/gpio "out hi"). MyNook 0.2.24's rcS
+tried to unbind the controller from userspace, but this kernel's
+omap_hsmmc has no unbind file, so that never ran. With the slot left
+out of the board's table nothing claims the regulator, which starts
+off (enabled_at_boot 0) and stays off. The other two slots keep
+their numbers (omap_hsmmc.0 and .1 come from .mmc, not the order).
+
+--- a/arch/arm/mach-omap2/board-encore-peripherals.c	2026-12-04 08:57:00
++++ b/arch/arm/mach-omap2/board-encore-peripherals.c	2026-12-04 08:57:20
+@@ -496,14 +496,13 @@
+ 		.gpio_wp	= -EINVAL,
+ 		.power_saving	= true,
+ 	},
+-	{
+-		.name		= "wl1271",
+-		.mmc		= 3,
+-		.caps		= MMC_CAP_4_BIT_DATA | MMC_CAP_POWER_OFF_CARD,
+-		.gpio_cd	= -EINVAL,
+-		.gpio_wp	= -EINVAL,
+-		.nonremovable	= true,
+-	},
++	/*
++	 * MyNook: no third slot, the Wi-Fi chip's (a WL1271 on MMC3):
++	 * MyNook has no Wi-Fi, and with the slot there the chip's
++	 * supply (vwl1271, GPIO 22) was found on (2026-12-03),
++	 * though no driver used it. Without the slot nothing switches
++	 * it on. A MyNook with Wi-Fi puts the slot back.
++	 */
+ 
+ 	{}      /* Terminator */
+ };
