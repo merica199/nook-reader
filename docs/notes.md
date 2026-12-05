@@ -227,6 +227,16 @@ Nook Color, CyanogenMod 10.2.1 (Android 4.3.1), kernel 3.0.8.
   and on a wall charger (minutes only so far, at 400 to 450 mA; on a
   wall charger, really suspended, about 500 mA for 19 minutes since
   patch 0002).
+- **Patch 0006, third version** (`0006-usb-otg-unstick.patch`,
+  2026-12-05, kernel only): as each suspend starts, if the USB
+  controller is out of standby, wake its glue, log "usb otg: stuck
+  out of standby" (the transceiver's last event, the core's DEVCTL
+  and POWER), soft-reset it, let it sleep, and log "usb otg: reset
+  done ..., then in standby/still out". The suspend itself still
+  logs "out of standby going to sleep" if it didn't hold. Also to
+  check: a computer connection still works after a reset. The test:
+  from the Mac to the wall charger, asleep a while, then unplugged
+  and asleep on battery.
 - **That patch 0004 is what made off mode work:** off mode wasn't
   tried on MyNook's kernel without it.
 - **Speed** on the Nook: opening books, the dictionary lookup, drawing covers, and color frames (three table lookups a pixel instead of one).
@@ -249,8 +259,8 @@ Nook Color, CyanogenMod 10.2.1 (Android 4.3.1), kernel 3.0.8.
   doesn't go. 0006 forces standby only for an enabled hwmod (4), so
   it did nothing. Plugging the charger in while asleep (1:50 PM)
   cleared it; every sleep since reached its targets, the charger's
-  included. Untried: waking the controller and soft-resetting it
-  when it's stuck (cycling it alone, 0006's first try, didn't).
+  included. 0006's third version (2026-12-05) soft-resets it: see
+  Not yet verified.
 - **2026-12-03, the same** (patch 0006's second try, a fail). The
   charger was plugged in as the Nook
   started (`max8903`: "Charger detected at boot"), so 0006's plug-in

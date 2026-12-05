@@ -1,0 +1,165 @@
+musb omap2430: soft-reset the controller when it sticks out of standby
+
+After a wall charger the USB OTG controller can stick out of standby
+with nothing using it (CM_IDLEST1_CORE's ST_HSOTGUSB_STDBY reads 0),
+and while it does the CORE power domain misses its target at every
+suspend: the Nook sleeps at about 22 mA instead of about 7.5, on the
+charger and on battery after it, until some later plug-in clears it
+(docs/notes.md, 2026-12-01 to 05).
+
+The first version of this patch cycled the controller's runtime PM
+at a charger's plug and unplug ("standby 0, then 0"). The second
+checked the bit in omap3_pm_suspend and forced MIDLEMODE to standby
+if the hwmod was enabled. Its log showed the hwmod never was: every
+stuck suspend logged "hwmod 5, glue usage 0, children 0, suspended".
+The driver is asleep, both standby requests (OTG_FORCESTDBY and the
+hwmod's MIDLEMODE) are already made, the clocks are off, and the
+controller still doesn't go.
+
+So this version soft-resets it. A PM notifier checks the bit as each
+suspend starts (PM_SUSPEND_PREPARE, where it may sleep); if it reads
+0, the glue is woken, the core's DEVCTL and POWER are logged with the
+transceiver's last event (to learn what state it stuck in), the
+controller is reset (OTG_SYSCONFIG SOFTRST, then RESETDONE), the
+glue's own registers are put back, and the glue sleeps again; the
+standby bit is logged after. The core's registers come back from the
+copy musb saved at its runtime suspend, as after every off-mode
+suspend, which loses them all. omap3_pm_suspend keeps a one-line
+check, the last thing before the chip sleeps, to show if it held.
+
+--- a/arch/arm/mach-omap2/pm34xx.c
++++ b/arch/arm/mach-omap2/pm34xx.c
+@@ -639,6 +639,15 @@
+ 	 * (registers/2), kept until the next suspend: what kept a
+ 	 * domain from its target shows there after the fact.
+ 	 */
++	/*
++	 * MyNook: the USB controller's standby bit, the last thing before
++	 * the chip sleeps. Out of standby, the CORE domain can't reach its
++	 * target; drivers/usb/musb/omap2430.c (mynook_otg_unstick) tries
++	 * to fix that as each suspend starts, and this shows if it held.
++	 */
++	if (!(omap2_cm_read_mod_reg(CORE_MOD, CM_IDLEST1) &
++	      OMAP3430ES2_ST_HSOTGUSB_STDBY_MASK))
++		pr_info("usb otg: out of standby going to sleep\n");
+ 	pm_dbg_regset_save(1);
+ 	omap_sram_idle(true);
+ 	pm_dbg_regset_save(2);
+--- a/drivers/usb/musb/omap2430.c
++++ b/drivers/usb/musb/omap2430.c
+@@ -35,7 +35,11 @@
+ #include <linux/dma-mapping.h>
+ #include <linux/pm_runtime.h>
+ #include <linux/err.h>
++#include <linux/delay.h>
++#include <linux/suspend.h>
+ 
++#include <plat/io.h>
++
+ #include "musb_core.h"
+ #include "omap2430.h"
+ 
+@@ -351,10 +355,92 @@
+ 		break;
+ 	default:
+ 		dev_dbg(musb->controller, "ID float\n");
++	}
++
++}
++
++/*
++ * MyNook: this controller can stick out of standby with nothing using
++ * it, most often after a wall charger, and while it does the CORE
++ * power domain can't reach its target: the Nook sleeps at about three
++ * times its usual drain until some later plug-in clears it
++ * (docs/notes.md, 2026-12-01 to 04). Its driver is asleep then (the
++ * glue runtime-suspended, its hwmod idle), so both standby requests
++ * are already made and its clocks are off; the controller itself
++ * doesn't go. Waking it and putting it back to sleep didn't park it
++ * (this patch's first version). So, as each suspend starts, if its
++ * standby bit (CM_IDLEST1_CORE ST_HSOTGUSB_STDBY) reads 0: wake the
++ * glue, log the controller's state, soft-reset it, put back the
++ * glue's own registers, and let the glue sleep again. The core's
++ * registers come back from the copy its driver saved when it went to
++ * sleep, the same as after every off-mode suspend, which loses them
++ * all. Nothing can be using USB here: a computer connection holds a
++ * wake lock, so the Nook doesn't suspend on one.
++ */
++#define MYNOOK_CM_IDLEST1_CORE		0x48004a20
++#define MYNOOK_ST_HSOTGUSB_STDBY	(1 << 4)
++
++static struct musb *mynook_musb;
++
++static int mynook_otg_standby(void)
++{
++	return !!(omap_readl(MYNOOK_CM_IDLEST1_CORE) &
++		  MYNOOK_ST_HSOTGUSB_STDBY);
++}
++
++static void mynook_otg_unstick(struct musb *musb)
++{
++	struct device *glue = musb->controller->parent;
++	void __iomem *base = musb->mregs;
++	u32 sysc, interfsel, forcestdby;
++	int us, ms;
++
++	if (mynook_otg_standby())
++		return;
++
++	pm_runtime_get_sync(glue);
++	sysc = musb_readl(base, OTG_SYSCONFIG);
++	interfsel = musb_readl(base, OTG_INTERFSEL);
++	forcestdby = musb_readl(base, OTG_FORCESTDBY);
++	/* the core's DEVCTL and POWER are as the stuck controller left
++	 * them; the glue's registers were just rewritten by waking it */
++	pr_info("usb otg: stuck out of standby: event %d, otg state %d, "
++		"devctl %02x, power %02x, sysconfig %08x, "
++		"interfsel %08x\n",
++		musb->xceiv->last_event, musb->xceiv->state,
++		musb_readb(base, MUSB_DEVCTL),
++		musb_readb(base, MUSB_POWER), sysc, interfsel);
++
++	musb_writel(base, OTG_SYSCONFIG, sysc | SOFTRST);
++	for (us = 0; us < 10000; us += 10) {
++		if (musb_readl(base, OTG_SYSSTATUS) & RESETDONE)
++			break;
++		udelay(10);
+ 	}
++	musb_writel(base, OTG_SYSCONFIG, sysc);
++	musb_writel(base, OTG_INTERFSEL, interfsel);
++	musb_writel(base, OTG_FORCESTDBY, forcestdby);
++	pm_runtime_put_sync(glue);
+ 
++	for (ms = 0; ms < 20 && !mynook_otg_standby(); ms++)
++		msleep(1);
++	pr_info("usb otg: reset %s after %d us, then %s after %d ms\n",
++		us < 10000 ? "done" : "not done", us,
++		mynook_otg_standby() ? "in standby" : "still out", ms);
+ }
+ 
++static int mynook_otg_pm(struct notifier_block *nb,
++			 unsigned long event, void *unused)
++{
++	if (event == PM_SUSPEND_PREPARE && mynook_musb)
++		mynook_otg_unstick(mynook_musb);
++	return NOTIFY_DONE;
++}
++
++static struct notifier_block mynook_otg_pm_nb = {
++	.notifier_call = mynook_otg_pm,
++};
++
+ static int omap2430_musb_init(struct musb *musb)
+ {
+ 	u32 l;
+@@ -406,6 +492,10 @@
+ 		dev_dbg(musb->controller, "notification register failed\n");
+ 
+ 	setup_timer(&musb_idle_timer, musb_do_idle, (unsigned long) musb);
++
++	/* MyNook: the controller checked as each suspend starts */
++	mynook_musb = musb;
++	register_pm_notifier(&mynook_otg_pm_nb);
+ 
+ 	return 0;
+ 
