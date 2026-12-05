@@ -189,6 +189,17 @@ Nook Color, CyanogenMod 10.2.1 (Android 4.3.1), kernel 3.0.8.
   `omap_hsmmc.2`, the system and the books mounted as before.
   Retention for one start: `adb shell touch
   /data/local/tmp/mynook-retention`, then restart.
+- **2026-12-05, 0.2.25 asleep overnight: 7.5 mA** (the 9:03 AM
+  2026-12-04 start; 68.0 mAh over 9.1 hours, 10:31 PM to 7:37 AM),
+  the same as 0.2.24's 7.6. One suspend all night, every domain at
+  its target. The DSP hasn't missed its target once since the start
+  (it missed at every suspend before), and GPIO 22 still read "out
+  lo" in the morning, after a day of sleeps. A 4.9-hour daytime
+  sleep the same day: 5.9 mA. No hang.
+- **2026-12-04, a wall charger asleep with the USB controller in
+  standby: 505 mA net** (2046 to 3031 mAh, 1:50 to 3:47 PM, 61% to
+  91%), every domain at its target: the 500 mA limit, all of it
+  into the battery. Stuck out of standby the same morning: 489.
 
 ## Not yet verified
 
@@ -216,12 +227,6 @@ Nook Color, CyanogenMod 10.2.1 (Android 4.3.1), kernel 3.0.8.
   and on a wall charger (minutes only so far, at 400 to 450 mA; on a
   wall charger, really suspended, about 500 mA for 19 minutes since
   patch 0002).
-- **0.2.25 asleep overnight** (off mode, the DSP off, the Wi-Fi chip
-  off), against 7.6 mA; and that GPIO 22 stays low through sleeps.
-- **Patch 0006, reworked** (2026-12-04): at each suspend, the USB
-  controller's standby bit checked and standby forced if it reads 0
-  ("usb otg: out of standby going to sleep", then "standby forced").
-  Not yet met a wall charger.
 - **That patch 0004 is what made off mode work:** off mode wasn't
   tried on MyNook's kernel without it.
 - **Speed** on the Nook: opening books, the dictionary lookup, drawing covers, and color frames (three table lookups a pixel instead of one).
@@ -229,9 +234,25 @@ Nook Color, CyanogenMod 10.2.1 (Android 4.3.1), kernel 3.0.8.
 
 ## Known issues
 
-- **A wall charger still stalls the core domain** (2026-12-03, patch
-  0006's second try, a fail; 0006 reworked in 0.2.25, not yet
-  verified). The charger was plugged in as the Nook
+- **The USB controller sticks out of standby, and the core domain
+  with it** (2026-12-04, 0.2.25's reworked 0006, a fail; its check
+  works, its fix never runs). Reproduced by unplugging from the Mac
+  and plugging into a wall charger 3 seconds later (9:11 AM). Every
+  suspend after that logged "usb otg: out of standby going to sleep:
+  hwmod 5, glue usage 0, children 0, suspended" and missed the core
+  domain's off: once on the charger, then four times on battery
+  over 4 hours (21.5 to 22.6 mA, three times the usual drain). So
+  nothing in runtime power management holds it: the glue is
+  suspended and the hwmod idle (5), meaning both standby requests
+  (the glue's `OTG_FORCESTDBY` and the hwmod's MIDLEMODE) are
+  already set and its clocks are off, and the controller still
+  doesn't go. 0006 forces standby only for an enabled hwmod (4), so
+  it did nothing. Plugging the charger in while asleep (1:50 PM)
+  cleared it; every sleep since reached its targets, the charger's
+  included. Untried: waking the controller and soft-resetting it
+  when it's stuck (cycling it alone, 0006's first try, didn't).
+- **2026-12-03, the same** (patch 0006's second try, a fail). The
+  charger was plugged in as the Nook
   started (`max8903`: "Charger detected at boot"), so 0006's plug-in
   step never ran. At the unplug it ran and logged "musb: wall charger
   out: standby 0, then 0": cycling the controller didn't park it. The
