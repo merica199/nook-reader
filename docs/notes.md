@@ -258,16 +258,17 @@ Nook Color, CyanogenMod 10.2.1 (Android 4.3.1), kernel 3.0.8.
   work queue that turns the screen back on, so for those seconds
   the Nook ignored the unplug and the power button, then lit up on
   its own.
-- **Patch 0006, third version** (`0006-usb-otg-unstick.patch`,
-  2026-12-05, kernel only): as each suspend starts, if the USB
-  controller is out of standby, wake its glue, log "usb otg: stuck
-  out of standby" (the transceiver's last event, the core's DEVCTL
-  and POWER), soft-reset it, let it sleep, and log "usb otg: reset
-  done ..., then in standby/still out". The suspend itself still
-  logs "out of standby going to sleep" if it didn't hold. Also to
-  check: a computer connection still works after a reset. The test:
-  from the Mac to the wall charger, asleep a while, then unplugged
-  and asleep on battery.
+- **Patch 0006, fifth version** (`0006-usb-otg-unstick.patch`,
+  2026-12-06, kernel only): as each suspend starts, if the USB
+  controller is out of standby: within 10 seconds of a USB event,
+  the suspend is called off and a wake lock (`mynook_otg_settle`)
+  holds the next until then ("sleep held off"); with a computer
+  attached, or either driver awake, no reset ("not reset: ...");
+  otherwise "stuck out of standby: ...", a soft reset, and "reset
+  done ..., then in standby/still out". The suspend itself logs "out
+  of standby going to sleep" if it didn't hold. To check: the power
+  button answers at once after an unplug; real stuck cases after
+  the wall charger; the morning computer connection after a reset.
 - **That patch 0004 is what made off mode work:** off mode wasn't
   tried on MyNook's kernel without it.
 - **Speed** on the Nook: opening books, the dictionary lookup, drawing covers, and color frames (three table lookups a pixel instead of one).
