@@ -27,6 +27,18 @@ copy musb saved at its runtime suspend, as after every off-mode
 suspend, which loses them all. omap3_pm_suspend keeps a one-line
 check, the last thing before the chip sleeps, to show if it held.
 
+Its first run (2026-12-05) reset the controller 2 seconds after an
+unplug and parked it, but the next computer connection failed: the
+gadget enumerated, then dropped and came back 20 times in 4 minutes,
+until a restart. The core's driver sleeps 200 ms after a disconnect,
+from a work queue; if it was still awake at the reset, it saved the
+blank registers as its own at its next sleep and restored them at
+the next connection. So a reset now waits until 10 seconds after
+the last USB event and needs the core and the glue both
+runtime-suspended; it logs why when it doesn't reset. For testing,
+a write to /sys/kernel/debug/mynook_otg_reset (mode 0222, so adb's
+shell may) arms a reset at the next suspend, stuck or not.
+
 --- a/arch/arm/mach-omap2/pm34xx.c
 +++ b/arch/arm/mach-omap2/pm34xx.c
 @@ -639,6 +639,15 @@
@@ -47,26 +59,45 @@ check, the last thing before the chip sleeps, to show if it held.
  	pm_dbg_regset_save(2);
 --- a/drivers/usb/musb/omap2430.c
 +++ b/drivers/usb/musb/omap2430.c
-@@ -35,7 +35,11 @@
+@@ -35,7 +35,13 @@
  #include <linux/dma-mapping.h>
  #include <linux/pm_runtime.h>
  #include <linux/err.h>
 +#include <linux/delay.h>
 +#include <linux/suspend.h>
++#include <linux/debugfs.h>
++#include <linux/jiffies.h>
  
 +#include <plat/io.h>
 +
  #include "musb_core.h"
  #include "omap2430.h"
  
-@@ -351,10 +355,92 @@
- 		break;
- 	default:
- 		dev_dbg(musb->controller, "ID float\n");
-+	}
+@@ -226,6 +232,10 @@
+ 
+ /* blocking notifier support */
+ static void musb_otg_notifier_work(struct work_struct *data_notifier_work);
 +
-+}
-+
++/* MyNook: when the last USB event came (mynook_otg_unstick) */
++static unsigned long mynook_otg_event_at;
++static bool mynook_otg_event_seen;
+ 
+ static int musb_otg_notifications(struct notifier_block *nb,
+ 		unsigned long event, void *unused)
+@@ -239,6 +249,9 @@
+ 	INIT_WORK(&otg_work->work, musb_otg_notifier_work);
+ 	otg_work->xceiv_event = event;
+ 	otg_work->musb = musb;
++	/* MyNook: see mynook_otg_unstick */
++	mynook_otg_event_at = jiffies;
++	mynook_otg_event_seen = true;
+ 	queue_work(musb->otg_notifier_wq, &otg_work->work);
+ 	return 0;
+ }
+@@ -355,6 +368,150 @@
+ 
+ }
+ 
 +/*
 + * MyNook: this controller can stick out of standby with nothing using
 + * it, most often after a wall charger, and while it does the CORE
@@ -84,6 +115,17 @@ check, the last thing before the chip sleeps, to show if it held.
 + * sleep, the same as after every off-mode suspend, which loses them
 + * all. Nothing can be using USB here: a computer connection holds a
 + * wake lock, so the Nook doesn't suspend on one.
++ *
++ * Its first run (2026-12-05) reset the controller 2 seconds after an
++ * unplug, and the next computer connection failed. If the core's
++ * driver was still awake then (it sleeps 200 ms after a disconnect,
++ * from a work queue), it saved the reset's blank registers as its
++ * own at its next sleep and put them back at the next connection.
++ * So no reset until 10 seconds after the last USB event, and none
++ * unless the core and the glue are both runtime-suspended.
++ *
++ * For testing: writing to /sys/kernel/debug/mynook_otg_reset (adb's
++ * shell may) arms a reset at the next suspend, stuck or not.
 + */
 +#define MYNOOK_CM_IDLEST1_CORE		0x48004a20
 +#define MYNOOK_ST_HSOTGUSB_STDBY	(1 << 4)
@@ -96,15 +138,53 @@ check, the last thing before the chip sleeps, to show if it held.
 +		  MYNOOK_ST_HSOTGUSB_STDBY);
 +}
 +
++static const char *mynook_rpm(struct device *dev)
++{
++	switch (dev->power.runtime_status) {
++	case RPM_ACTIVE:	return "active";
++	case RPM_SUSPENDED:	return "suspended";
++	default:		return "changing";
++	}
++}
++
++static bool mynook_otg_armed;
++
 +static void mynook_otg_unstick(struct musb *musb)
 +{
 +	struct device *glue = musb->controller->parent;
 +	void __iomem *base = musb->mregs;
 +	u32 sysc, interfsel, forcestdby;
++	unsigned long until;
++	bool test = mynook_otg_armed;
 +	int us, ms;
 +
-+	if (mynook_otg_standby())
++	mynook_otg_armed = false;
++	if (!test && mynook_otg_standby())
 +		return;
++
++	until = mynook_otg_event_at + 10 * HZ;
++	if (mynook_otg_event_seen && time_before(jiffies, until)) {
++		ms = jiffies_to_msecs(until - jiffies);
++		msleep(ms);
++		if (!test && mynook_otg_standby()) {
++			pr_info("usb otg: in standby after waiting %d ms "
++				"from a USB event\n", ms);
++			return;
++		}
++		pr_info("usb otg: waited %d ms from a USB event\n", ms);
++	}
++	if (musb->xceiv->last_event != USB_EVENT_NONE &&
++	    musb->xceiv->last_event != USB_EVENT_CHARGER) {
++		pr_info("usb otg: not reset: a computer or device "
++			"(event %d)\n", musb->xceiv->last_event);
++		return;
++	}
++	if (!pm_runtime_suspended(musb->controller) ||
++	    !pm_runtime_suspended(glue)) {
++		pr_info("usb otg: not reset: core %s, glue %s\n",
++			mynook_rpm(musb->controller), mynook_rpm(glue));
++		return;
++	}
 +
 +	pm_runtime_get_sync(glue);
 +	sysc = musb_readl(base, OTG_SYSCONFIG);
@@ -112,9 +192,10 @@ check, the last thing before the chip sleeps, to show if it held.
 +	forcestdby = musb_readl(base, OTG_FORCESTDBY);
 +	/* the core's DEVCTL and POWER are as the stuck controller left
 +	 * them; the glue's registers were just rewritten by waking it */
-+	pr_info("usb otg: stuck out of standby: event %d, otg state %d, "
++	pr_info("usb otg: %s: event %d, otg state %d, "
 +		"devctl %02x, power %02x, sysconfig %08x, "
 +		"interfsel %08x\n",
++		test ? "test reset" : "stuck out of standby",
 +		musb->xceiv->last_event, musb->xceiv->state,
 +		musb_readb(base, MUSB_DEVCTL),
 +		musb_readb(base, MUSB_POWER), sysc, interfsel);
@@ -124,19 +205,19 @@ check, the last thing before the chip sleeps, to show if it held.
 +		if (musb_readl(base, OTG_SYSSTATUS) & RESETDONE)
 +			break;
 +		udelay(10);
- 	}
++	}
 +	musb_writel(base, OTG_SYSCONFIG, sysc);
 +	musb_writel(base, OTG_INTERFSEL, interfsel);
 +	musb_writel(base, OTG_FORCESTDBY, forcestdby);
 +	pm_runtime_put_sync(glue);
- 
++
 +	for (ms = 0; ms < 20 && !mynook_otg_standby(); ms++)
 +		msleep(1);
 +	pr_info("usb otg: reset %s after %d us, then %s after %d ms\n",
 +		us < 10000 ? "done" : "not done", us,
 +		mynook_otg_standby() ? "in standby" : "still out", ms);
- }
- 
++}
++
 +static int mynook_otg_pm(struct notifier_block *nb,
 +			 unsigned long event, void *unused)
 +{
@@ -149,17 +230,31 @@ check, the last thing before the chip sleeps, to show if it held.
 +	.notifier_call = mynook_otg_pm,
 +};
 +
++static ssize_t mynook_otg_arm(struct file *file, const char __user *buf,
++			      size_t count, loff_t *ppos)
++{
++	mynook_otg_armed = true;
++	pr_info("usb otg: test reset armed for the next suspend\n");
++	return count;
++}
++
++static const struct file_operations mynook_otg_arm_fops = {
++	.write = mynook_otg_arm,
++};
++
  static int omap2430_musb_init(struct musb *musb)
  {
  	u32 l;
-@@ -406,6 +492,10 @@
- 		dev_dbg(musb->controller, "notification register failed\n");
+@@ -407,6 +564,12 @@
  
  	setup_timer(&musb_idle_timer, musb_do_idle, (unsigned long) musb);
-+
+ 
 +	/* MyNook: the controller checked as each suspend starts */
 +	mynook_musb = musb;
 +	register_pm_notifier(&mynook_otg_pm_nb);
- 
++	debugfs_create_file("mynook_otg_reset", 0222, NULL, NULL,
++			    &mynook_otg_arm_fops);
++
  	return 0;
  
+ err2:
