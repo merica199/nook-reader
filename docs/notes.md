@@ -244,6 +244,20 @@ Nook Color, CyanogenMod 10.2.1 (Android 4.3.1), kernel 3.0.8.
   reset is the suspect, not proven. Also seen: the reader missed the
   wall charger's plug-in at 8:46 (it went to sleep the same second)
   and logged it only at the 10:44 unplug.
+- **2026-12-06, 0006's fourth version, the test reset:** armed over
+  adb, then unplugged (9:42 AM). The first suspend waited 9984 ms
+  from the unplug, found the core and the glue both suspended, and
+  reset ("test reset: event 0, otg state 1, devctl 80, power e0";
+  "reset done after 0 us, then in standby after 0 ms"). One off-mode
+  suspend after (every domain at its target, 86 seconds), then the
+  computer connection worked first time: one CONNECTED and
+  CONFIGURED, no drops, adb fine. So a reset with both drivers
+  asleep doesn't break the next connection. Whether v3's reset
+  found the core awake isn't known (v3 didn't log it). The cost
+  found: the 10-second wait sleeps inside the suspend, on the same
+  work queue that turns the screen back on, so for those seconds
+  the Nook ignored the unplug and the power button, then lit up on
+  its own.
 - **Patch 0006, third version** (`0006-usb-otg-unstick.patch`,
   2026-12-05, kernel only): as each suspend starts, if the USB
   controller is out of standby, wake its glue, log "usb otg: stuck
