@@ -266,9 +266,11 @@ Nook Color, CyanogenMod 10.2.1 (Android 4.3.1), kernel 3.0.8.
   attached, or either driver awake, no reset ("not reset: ...");
   otherwise "stuck out of standby: ...", a soft reset, and "reset
   done ..., then in standby/still out". The suspend itself logs "out
-  of standby going to sleep" if it didn't hold. To check: the power
-  button answers at once after an unplug; real stuck cases after
-  the wall charger; the morning computer connection after a reset.
+  of standby going to sleep" if it didn't hold. The power button
+  answered at once after an unplug (2026-12-06, by hand; whether the
+  hold-off ran then isn't read yet). To check: real stuck cases
+  after the wall charger; the morning computer connection after a
+  reset.
 - **That patch 0004 is what made off mode work:** off mode wasn't
   tried on MyNook's kernel without it.
 - **Speed** on the Nook: opening books, the dictionary lookup, drawing covers, and color frames (three table lookups a pixel instead of one).
