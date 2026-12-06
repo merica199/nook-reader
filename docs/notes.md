@@ -227,6 +227,23 @@ Nook Color, CyanogenMod 10.2.1 (Android 4.3.1), kernel 3.0.8.
   and on a wall charger (minutes only so far, at 400 to 450 mA; on a
   wall charger, really suspended, about 500 mA for 19 minutes since
   patch 0002).
+- **2026-12-05 and 06, 0006's third version, first run:** it found
+  the controller stuck once, at the first suspend after unplugging
+  from the Mac (8:46 AM; no charger yet): "event 0, otg state 1,
+  devctl 80, power e0" (POWER's SOFTCONN still set, no session).
+  The reset parked it at once ("reset done after 10 us, then in
+  standby after 0 ms"), and no suspend since was stuck: 505 mA on
+  the wall charger (8:46 to 10:44 AM), then 6.9 and 7.1 mA asleep on
+  battery (the second over 19.9 hours). But the next computer
+  connection, 25 hours later, failed: the gadget enumerated ("high
+  speed config #1", CONFIGURED), then dropped and came back 20 times
+  in 4 minutes (adb_release, adb_open, DISCONNECTED, CONNECTED), adb
+  on the Mac "offline" with no serial number, and the reader stuck
+  on the connected screen through unplugs and power presses. A
+  forced restart fixed it. One reset, one broken connection: the
+  reset is the suspect, not proven. Also seen: the reader missed the
+  wall charger's plug-in at 8:46 (it went to sleep the same second)
+  and logged it only at the 10:44 unplug.
 - **Patch 0006, third version** (`0006-usb-otg-unstick.patch`,
   2026-12-05, kernel only): as each suspend starts, if the USB
   controller is out of standby, wake its glue, log "usb otg: stuck
