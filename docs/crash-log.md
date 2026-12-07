@@ -19,8 +19,9 @@ anything, and plug it into the Mac first. Then:
     adb shell cat /proc/last_kmsg > last_kmsg-<date>.txt
 
 and turn the addresses into names with the `System.map` of the
-kernel that crashed (the build in the `mynook-kernel` Docker volume,
-`/k/linux/System.map`, until the next kernel build replaces it).
+kernel that crashed: a copy sits beside each saved kernel in
+`os/out/kernels/` (on the Mac, not in git), and the last build's is
+in the `mynook-kernel` Docker volume at `/k/linux/System.map`.
 
 ## What to compare
 
