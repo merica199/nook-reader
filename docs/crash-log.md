@@ -1,0 +1,151 @@
+# Crash log
+
+Every kernel crash on the Nook, in full, so the next one can be put
+next to the last.
+
+**The rule (2026-12-07):** nothing is changed for a crash until it
+has happened at least 3 times. One crash shows a path, not a rate:
+a fix built on one can't be judged, because a week without a crash
+proves nothing about something that might come once a month. Each
+crash is logged here, and compared with the ones before it.
+
+**Catching one:** the kernel keeps its last run's messages in
+`/proc/last_kmsg` until the next restart. A panic restarts the Nook
+once by itself, which leaves the crash there; any restart after that
+(the power button, an update) overwrites it. So when the Nook turns
+up off or restarted: turn it on, don't restart it or install
+anything, and plug it into the Mac first. Then:
+
+    adb shell cat /proc/last_kmsg > last_kmsg-<date>.txt
+
+and turn the addresses into names with the `System.map` of the
+kernel that crashed (the build in the `mynook-kernel` Docker volume,
+`/k/linux/System.map`, until the next kernel build replaces it).
+
+## What to compare
+
+For each crash:
+
+- **When:** the time, and what came just before it (a wake from
+  sleep, reading, charging, a plug or unplug).
+- **The path:** the backtrace, top to bottom. Crash 1's went through
+  the idle code (`omap_sram_idle`) after a power transition.
+- **PC and LR:** where the processor was and where it came from.
+- **Whether the registers make sense** for the code at LR.
+- **The kernel:** its build time (`Linux version` line) and the
+  MyNook version.
+- **The settings:** off mode on or off (`boot.log`, "off mode:").
+
+## Crash 1: 2026-12-06 (Sunday), 7:44 PM
+
+- **Build:** MyNook 0.2.25, kernel built 2026-12-06 14:50:39 UTC
+  (patches 0001 to 0007, 0006 the fifth version), started that day
+  at 9:52 AM. Off mode on (in sleep and in idle).
+- **Before it:** reading until about 7:28 PM, then asleep 16
+  minutes ("Suspended for 928.582 seconds", every power domain at
+  its target), woken by the power button at 7:44:05 PM.
+- **The crash:** under a second after that wake, with the screen
+  coming on: `Unable to handle kernel NULL pointer dereference at
+  virtual address 00000000`, `Internal error: Oops: 80000007 [#1]
+  PREEMPT` (a prefetch abort: the processor tried to run code at
+  address 0), in the idle task (`swapper`, pid 0), so `Kernel panic
+  - not syncing: Attempted to kill the idle task!` and `Rebooting in
+  1 seconds..`.
+- **After:** found off at about 7:45 PM; MyNook's start is logged at
+  7:45:03 PM, 58 seconds after the panic (whether that was the
+  panic's own restart or the power button isn't known). Everything
+  worked after; nothing lost.
+- **The path** (from the backtrace and the addresses on the stack,
+  named with that build's `System.map`):
+
+      cpu_idle
+       omap3_enter_idle_bm
+        omap3_enter_idle
+         omap_sram_idle (+0x41c, after the chip's low-power state)
+          pwrdm_post_transition
+           _pwrdm_post_transition_cb (for each power domain)
+            pm debug's time accounting: sched_clock
+             omap34xx_32k_read (the 32 kHz timer)
+              omap_readl
+
+- **Registers:** `PC is at 0x0`, `LR is at omap34xx_32k_read+0xc`
+  (c005e89c, just after its call to `omap_readl`). r4 dpll5_pwrdm,
+  r5 pwrdm_list, r6 _pwrdm_post_transition_cb (the loop over the
+  power domains). psr 880000d3: IRQs and FIQs off, SVC mode.
+- **Why it doesn't add up:** `omap_readl` is three instructions
+  (`add`, `ldr`, `bx lr`) and can't branch to 0; its return would go
+  to c005e89c, not 0. r0 is 0, where `omap_readl` would have left the
+  timer's count. The stack at sp (`fa200000 00000003 ...`) doesn't
+  hold the frame `omap34xx_32k_read` pushes, and the unwinder read a
+  return address of 3. So the processor's state looks corrupted,
+  not a bad pointer in the code it was running.
+- **Off mode in idle, for scale:** in the 11 hours after (the next
+  start, 7:45 PM to 6:50 AM), the processor's power domain went fully
+  off 11,574 times (`mpu_pwrdm` OFF in `pm_debug/count`), the core
+  domain 7 times (its sleeps). Each of those comes back through a
+  restore of the processor's state.
+- **Ideas, not findings:**
+  - Off mode in idle: one bad restore in many thousands would look
+    like this. If so, a fix would be idle capped at retention
+    (`next_valid_state` in `cpuidle34xx.c`) with sleep keeping off
+    mode.
+  - Right after a wake from sleep: it came under a second after
+    one. The sleep's length (16 minutes) is unlikely to matter by
+    itself (the idle code doesn't know it), but "the first moments
+    after a wake" is worth checking at each crash.
+  - The 2026-12-02 hang (10:15 AM, never read) may be the same.
+- **The excerpt** (`/proc/last_kmsg`, read 2026-12-07 at 6:50 AM; the
+  whole file is kept on the Mac as
+  `os/out/kernels/last_kmsg-2026-12-06-panic.txt`):
+
+      suspend: exit suspend, ret = 0 (2026-12-07 00:44:05.309544416 UTC)
+      twl4030_usb twl4030_usb: HW_CONDITIONS 0x71/113; link 0
+      hub 1-0:1.0: hub_resume
+      hub 1-0:1.0: hub_suspend
+      usb usb1: bus auto-suspend
+      Unable to handle kernel NULL pointer dereference at virtual address 00000000
+      pgd = c0004000
+      [00000000] *pgd=00000000
+      Internal error: Oops: 80000007 [#1] PREEMPT
+      Modules linked in:
+      CPU: 0    Not tainted  (3.0.8-mynook #1)
+      PC is at 0x0
+      LR is at omap34xx_32k_read+0xc/0x28
+      pc : [<00000000>]    lr : [<c005e89c>]    psr: 880000d3
+      sp : c06a9f10  ip : 00000005  fp : 00000000
+      r10: 00000000  r9 : c06feb38  r8 : 00000000
+      r7 : 00000000  r6 : c0056840  r5 : c06b8360  r4 : c06b94d8
+      r3 : 00000003  r2 : f2168384  r1 : 000000b8  r0 : 00000000
+      Flags: Nzcv  IRQs off  FIQs off  Mode SVC_32  ISA ARM  Segment kernel
+      Control: 10c5387d  Table: 8249c019  DAC: 00000015
+      ...
+      Process swapper (pid: 0, stack limit = 0xc06a82f0)
+      Stack: (0xc06a9f10 to 0xc06aa000)
+      9f00:                                     fa200000 00000003 00000000 00000000
+      9f20: 00000000 c0056bec fa200000 c0050acc 00000000 00000060 c06a9f60 c06feb5c
+      9f40: c06b7d80 c06b7cc0 00000003 00000001 00000000 00000001 00000000 c00517b8
+      9f60: 6b160155 18fd533e 0000044c 00000000 c0057178 c00562f0 c06b7d80 00000000
+      9f80: c06feb5c c06b7cb0 00000000 c00519ac c06b7cb0 c06b7d80 c06b628c 00000002
+      9fa0: 00000000 413fc082 00000000 c0395c9c c06a8000 c06fe088 c06b628c c06b6284
+      9fc0: 80004059 c0040df4 c06adc9c 00000000 c0ca1240 c0008888 c00082c8 00000bbb
+      9fe0: 80000100 c0032efc 10c53c7d c06ad080 c0032ef8 8000803c 00000000 00000000
+      [<c005e89c>] (omap34xx_32k_read+0xc/0x28) from [<00000003>] (0x3)
+      Code: bad PC value
+      ---[ end trace f6b44fd29183e6a3 ]---
+      Kernel panic - not syncing: Attempted to kill the idle task!
+      [<c0044af4>] (unwind_backtrace+0x0/0xe0) from [<c04e1b74>] (panic+0x6c/0x1b0)
+      [<c04e1b74>] (panic+0x6c/0x1b0) from [<c0076934>] (do_exit+0xa0/0x768)
+      [<c0076934>] (do_exit+0xa0/0x768) from [<c00439f8>] (die+0x28c/0x2e0)
+      [<c00439f8>] (die+0x28c/0x2e0) from [<c04e19e4>] (__do_kernel_fault.part.2+0x54/0x74)
+      [<c04e19e4>] (__do_kernel_fault.part.2+0x54/0x74) from [<c04eb288>] (do_page_fault+0x2c8/0x308)
+      [<c04eb288>] (do_page_fault+0x2c8/0x308) from [<c003b2b8>] (do_PrefetchAbort+0x34/0x98)
+      [<c003b2b8>] (do_PrefetchAbort+0x34/0x98) from [<c04e9334>] (__pabt_svc+0x74/0xc0)
+      [<c04e9334>] (__pabt_svc+0x74/0xc0) from [<c005e89c>] (omap34xx_32k_read+0xc/0x28)
+      [<c005e89c>] (omap34xx_32k_read+0xc/0x28) from [<00000003>] (0x3)
+      Rebooting in 1 seconds..
+
+  The stack's return addresses, named: c0056bec
+  pwrdm_post_transition+0x10, c0050acc omap_sram_idle+0x41c, c00517b8
+  omap3_enter_idle+0x98, c0057178 omap2_pwrdm_set_next_pwrst,
+  c00562f0 pwrdm_set_next_pwrst+0xb8, c00519ac
+  omap3_enter_idle_bm+0x168, c0040df4 cpu_idle+0x50.

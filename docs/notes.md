@@ -287,21 +287,11 @@ Nook Color, CyanogenMod 10.2.1 (Android 4.3.1), kernel 3.0.8.
 
 ## Known issues
 
-- **A kernel panic while awake, in idle** (2026-12-06, 7:44 PM, 0.2.25
-  with 0006 v5; `/proc/last_kmsg`, read the next morning). Woken by
-  the power button after a 16-minute suspend; under a second later
-  the idle task (swapper) took a prefetch abort at PC 0 ("Attempted
-  to kill the idle task!"), and the Nook restarted. Path: cpu_idle,
-  omap3_enter_idle_bm, omap3_enter_idle, omap_sram_idle (+0x41c),
-  pwrdm_post_transition, _pwrdm_post_transition_cb, the 32k timer
-  read (pm debug's time accounting). LR in omap34xx_32k_read just
-  after its call to omap_readl, which can't branch to 0, and the
-  saved registers and stack don't fit that code: the processor's
-  state looks corrupted, not a bad pointer. Off mode is on in idle
-  too: the processor's domain went fully off 11,574 times in the 11
-  hours after (core only 7, its suspends). The first panic in three
-  days of off mode; the 2026-12-02 hang may be the same (never
-  read). Not proven to be off mode.
+- **A kernel panic while awake, in idle** (2026-12-06, 7:44 PM,
+  under a second after a wake from sleep; the Nook restarted). In
+  full in `docs/crash-log.md`, with what to compare at the next one.
+  Nothing is changed for it until it has happened at least 3 times
+  (2026-12-07). The suspect, not proven: off mode in idle.
 
 - **The USB controller sticks out of standby, and the core domain
   with it** (2026-12-04, 0.2.25's reworked 0006, a fail; its check
