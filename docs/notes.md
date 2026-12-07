@@ -244,6 +244,15 @@ Nook Color, CyanogenMod 10.2.1 (Android 4.3.1), kernel 3.0.8.
   reset is the suspect, not proven. Also seen: the reader missed the
   wall charger's plug-in at 8:46 (it went to sleep the same second)
   and logged it only at the 10:44 unplug.
+- **2026-12-07, 0006's fifth version, first day:** one hold-off,
+  at the quick check ("out of standby 54 ms after a USB event: sleep
+  held off"); after the 10 seconds the controller was in standby on
+  its own, so no reset. No stuck suspend all day or night, no core
+  domain misses. So being out of standby just after an unplug is
+  normal settling, and v3's reset 2 seconds after an unplug
+  (2026-12-05) probably hit a controller still settling. Overnight
+  6.5 mA (63 mAh over 9.7 hours, 8:54 PM to 6:34 AM), the best yet.
+  GPIO 22 still low.
 - **2026-12-06, 0006's fourth version, the test reset:** armed over
   adb, then unplugged (9:42 AM). The first suspend waited 9984 ms
   from the unplug, found the core and the glue both suspended, and
@@ -277,6 +286,22 @@ Nook Color, CyanogenMod 10.2.1 (Android 4.3.1), kernel 3.0.8.
 - **Color** on the Nook's own screen (RGB565 packing of real colors; only gray had been shown on it).
 
 ## Known issues
+
+- **A kernel panic while awake, in idle** (2026-12-06, 7:44 PM, 0.2.25
+  with 0006 v5; `/proc/last_kmsg`, read the next morning). Woken by
+  the power button after a 16-minute suspend; under a second later
+  the idle task (swapper) took a prefetch abort at PC 0 ("Attempted
+  to kill the idle task!"), and the Nook restarted. Path: cpu_idle,
+  omap3_enter_idle_bm, omap3_enter_idle, omap_sram_idle (+0x41c),
+  pwrdm_post_transition, _pwrdm_post_transition_cb, the 32k timer
+  read (pm debug's time accounting). LR in omap34xx_32k_read just
+  after its call to omap_readl, which can't branch to 0, and the
+  saved registers and stack don't fit that code: the processor's
+  state looks corrupted, not a bad pointer. Off mode is on in idle
+  too: the processor's domain went fully off 11,574 times in the 11
+  hours after (core only 7, its suspends). The first panic in three
+  days of off mode; the 2026-12-02 hang may be the same (never
+  read). Not proven to be off mode.
 
 - **The USB controller sticks out of standby, and the core domain
   with it** (2026-12-04, 0.2.25's reworked 0006, a fail; its check
