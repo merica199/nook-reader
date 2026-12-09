@@ -253,6 +253,13 @@ Nook Color, CyanogenMod 10.2.1 (Android 4.3.1), kernel 3.0.8.
   (2026-12-05) probably hit a controller still settling. Overnight
   6.5 mA (63 mAh over 9.7 hours, 8:54 PM to 6:34 AM), the best yet.
   GPIO 22 still low.
+- **2026-12-08 and 09, 0006's fifth version, days 2 and 3:** no
+  "usb otg:" lines at all, so every suspend started with the
+  controller in standby; that includes the wall charger (plugged in
+  12:11 PM, asleep 6 seconds later, charging asleep until about 1:46
+  PM). Overnight 5.1 mA (11.8 hours, 2026-12-07 9:07 PM to 8:53 AM)
+  and 4.1 mA (39.5 mAh over 9.5 hours, 2026-12-08 9:09 PM to 6:41 AM),
+  the best yet. A real stuck case still not met.
 - **2026-12-06, 0006's fourth version, the test reset:** armed over
   adb, then unplugged (9:42 AM). The first suspend waited 9984 ms
   from the unplug, found the core and the glue both suspended, and
@@ -291,7 +298,11 @@ Nook Color, CyanogenMod 10.2.1 (Android 4.3.1), kernel 3.0.8.
   under a second after a wake from sleep; the Nook restarted). In
   full in `docs/crash-log.md`, with what to compare at the next one.
   Nothing is changed for it until it has happened at least 3 times
-  (2026-12-07). The suspect, not proven: off mode in idle.
+  (2026-12-07). The suspect, not proven: off mode in idle. On
+  2026-12-09, 6:41 AM, after a night's sleep, the screen lit but
+  stayed blank through five wakes, every step logging success, and a
+  restart by hand (cold) left no panic message. Whether it's the same
+  crash isn't known (crash-log.md, crash 2).
 
 - **The USB controller sticks out of standby, and the core domain
   with it** (2026-12-04, 0.2.25's reworked 0006, a fail; its check

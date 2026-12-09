@@ -23,6 +23,17 @@ kernel that crashed: a copy sits beside each saved kernel in
 `os/out/kernels/` (on the Mac, not in git), and the last build's is
 in the `mynook-kernel` Docker volume at `/k/linux/System.map`.
 
+That copy survives only a warm restart, where the memory stays
+powered. If the Nook went fully off, the memory is lost and
+`/proc/last_kmsg` doesn't exist. `dmesg.boot` tells which:
+`ram_console: found existing buffer` was warm; `uncorrectable error
+in header ... no valid data in buffer` was cold. After a cold one,
+all that's left is what syslogd wrote to `kernel.log` before the
+end, which misses the last second or so, and the reader's own `log`.
+Copy all of `/data/mynook` that adb can read (`boot.log`, `log`,
+`kernel.log`, `kernel.log.0`, `dmesg.boot`, `dmesg.30s`) before the
+next 1 MB of kernel messages rotates it away.
+
 ## What to compare
 
 For each crash:
@@ -36,6 +47,7 @@ For each crash:
 - **The kernel:** its build time (`Linux version` line) and the
   MyNook version.
 - **The settings:** off mode on or off (`boot.log`, "off mode:").
+- **Warm or cold:** whether the restart kept the memory (above).
 
 ## Crash 1: 2026-12-06 (Sunday), 7:44 PM
 
@@ -150,3 +162,69 @@ For each crash:
   omap3_enter_idle+0x98, c0057178 omap2_pwrdm_set_next_pwrst,
   c00562f0 pwrdm_set_next_pwrst+0xb8, c00519ac
   omap3_enter_idle_bm+0x168, c0040df4 cpu_idle+0x50.
+
+## Crash 2: 2026-12-09 (Wednesday), 6:41 AM
+
+A blank screen after a wake, then a restart by hand. Not known to be
+the same as crash 1: no panic message survived.
+
+- **Build:** the same as crash 1 (MyNook 0.2.25, kernel built
+  2026-12-06 14:50:39 UTC), running since crash 1's restart (2026-12-06
+  7:45 PM), 2.5 days. Off mode on.
+- **Before it:** asleep overnight from 9:09 PM (4.1 mA), woken by the
+  power button at 6:41:08 AM ("Suspended for 34305.646 seconds", every
+  power domain at its target). The screen lit (the backlight) but
+  showed nothing, from that first press on; the power button four
+  more times in 16 seconds changed nothing:
+
+      6:41:08  wake (from the night's sleep)
+      6:41:14  screen off   6:41:15  on
+      6:41:19  screen off   6:41:21  on
+      6:41:21  screen off   6:41:22  on
+      6:41:23  screen off   6:41:24  on, first frame 476 ms later
+
+  To the software every wake was normal: the panel powered up in
+  356 ms, the display was awake after 388 ms, the first frame drawn
+  at 476 ms, the same as any wake, and the picture layer was on (the
+  reader's check for the 2026-11-30 blank screen, "the picture layer
+  was off", never fired). So a lit, empty screen with every step
+  reporting success: not the 2026-11-30 cause. Each time the screen
+  went off, a sleep began and was called off
+  within about 20 ms, while user programs were still being frozen
+  ("Freezing of user space aborted", `ret = -16`): none of the four
+  reached the hardware's sleep, so the last real power change was the
+  wake at 6:41:08.
+- **The end:** the kernel log's last line is at 6:41:25
+  (`twl4030_usb_late_resume`, the USB side of the last screen-on); the
+  reader's is the first frame at about 6:41:24. Nothing after: no
+  panic, no oops, no error.
+- **After:** the new kernel started at 6:42:18 AM, 53 seconds after
+  the last line. (Its start, from the first `request_suspend_state`
+  line: the UTC time printed there minus the kernel time beside it.)
+  After crash 1 the same took 51 to 52 seconds from the panic
+  (kernel start 7:44:57 PM), which is the bootloader's time. This
+  restart was forced by hand, so either a cold start's bootloader is
+  quicker than a warm one's or the hand restart came within seconds;
+  either way the 53 seconds don't time the failure. The restart was
+  **cold**: `ram_console: uncorrectable error in header`, so the
+  memory had lost power and `/proc/last_kmsg` didn't exist (a forced
+  power-off always loses it). Crash 1's was warm (`found existing
+  buffer`). After the last wake the button was held until the Nook
+  went off, nothing pressed in between. A hold opens the reader's
+  power-off menu, which logs nothing, so the silence after 6:41:25
+  doesn't say whether the Nook had stopped.
+- **Unknown:** whether the Nook had hung or was still running with a
+  dead picture, and so whether it's the same as crash 1. Next time:
+  plug into the Mac before restarting. adb is on the USB connection
+  from the start (with USB debugging on; "Connect to computer" only
+  puts the books in the drive), so if the kernel is alive, its state
+  can be read live. Crash 1's panic restarted warm,
+  as installs do. The kernel logs since 2026-12-01 hold three other
+  cold starts (2026-12-01 11:51 AM, 2026-12-02 12:48 PM, 2026-12-06
+  9:14 AM); what came before each isn't recorded here.
+- **Like crash 1:** the same kernel; awake with the screen just coming
+  on, within seconds of a wake from a long sleep.
+- **Off mode in idle, for scale:** about 25 minutes after the
+  restart, `mpu_pwrdm` had gone fully off 4,553 times.
+- **Kept on the Mac:** `os/out/kernels/crash-2026-12-09/` (MyNook's
+  logs as of 7:04 AM).
