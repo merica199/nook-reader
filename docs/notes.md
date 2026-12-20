@@ -302,7 +302,14 @@ Nook Color, CyanogenMod 10.2.1 (Android 4.3.1), kernel 3.0.8.
   2026-12-09, 6:41 AM, after a night's sleep, the screen lit but
   stayed blank through five wakes, every step logging success, and a
   restart by hand (cold) left no panic message. Whether it's the same
-  crash isn't known (crash-log.md, crash 2).
+  crash isn't known (crash-log.md, crash 2). The blank screen came
+  back on 2026-12-19, earlier in the day; logs not read yet
+  (crash-log.md, crash 3). Parked until it's looked into.
+
+- **Text runs off the page now and then** (reported 2026-12-19). Not
+  looked into yet: which book, which page, and whether it runs off
+  the side or the bottom aren't recorded. Parked until it's looked
+  into.
 
 - **The USB controller sticks out of standby, and the core domain
   with it** (2026-12-04, 0.2.25's reworked 0006, a fail; its check

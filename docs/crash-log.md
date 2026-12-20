@@ -228,3 +228,11 @@ the same as crash 1: no panic message survived.
   restart, `mpu_pwrdm` had gone fully off 4,553 times.
 - **Kept on the Mac:** `os/out/kernels/crash-2026-12-09/` (MyNook's
   logs as of 7:04 AM).
+
+## Crash 3: 2026-12-19 (Saturday), earlier in the day
+
+The blank screen again, reported that evening. Not read yet: the
+time, what came before, how it ended, and the logs. The kernel log
+rotates at 1 MB (about a week of messages, 2026-12-01 to 08 for the
+last one), so copy `/data/mynook` (as under "Catching one") the next
+time the Nook is on the Mac, before about 2026-12-26.
