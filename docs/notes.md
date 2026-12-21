@@ -306,10 +306,17 @@ Nook Color, CyanogenMod 10.2.1 (Android 4.3.1), kernel 3.0.8.
   back on 2026-12-19, earlier in the day; logs not read yet
   (crash-log.md, crash 3). Parked until it's looked into.
 
-- **Text runs off the page now and then** (reported 2026-12-19). Not
-  looked into yet: which book, which page, and whether it runs off
-  the side or the bottom aren't recorded. Parked until it's looked
-  into.
+- **Text runs off the page now and then** (reported 2026-12-19,
+  photos 2026-12-20, kept on the Mac in `os/out/photos/`). Both
+  photos are from *We Are Anonymous* (Parmy Olson), and both off the
+  right side: a 32-character hex hash on a line of its own
+  ("4036d5fe575fb46f48ffcd5d7aeeb5a..."), and
+  "Good_night_Paypal_Sweet_dreams_from_...", words joined by
+  underscores. Each is one long run with no space in it, wider than
+  the line, and the rest of each page lays out normally. A guess, not
+  checked: the layout breaks lines only at spaces (and hyphens), so a
+  run wider than the line is drawn past the margin and cut off at the
+  screen's edge. Parked until it's looked into.
 
 - **The USB controller sticks out of standby, and the core domain
   with it** (2026-12-04, 0.2.25's reworked 0006, a fail; its check
