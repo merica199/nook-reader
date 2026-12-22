@@ -274,6 +274,24 @@ Nook Color, CyanogenMod 10.2.1 (Android 4.3.1), kernel 3.0.8.
   work queue that turns the screen back on, so for those seconds
   the Nook ignored the unplug and the power button, then lit up on
   its own.
+- **Kernel patch 0008** (2026-12-22, the blank screen): that a real
+  underflow now heals at the next wake. Look for `GFX_FIFO_UNDERFLOW,
+  disabling GFX` in `kernel.log`, then "the picture layer was off;
+  switching it on worked" in the reader's `log` at the next wake. The
+  recovery itself is checked (crash-log.md, Fix).
+- **Patch 0006, sixth version** (2026-12-22, on the Nook from 6:12 AM,
+  kernel built 11:08 UTC, saved as
+  `os/out/kernels/uAltImg-0006v6-otg-wait-standby`): the stuck
+  controller is asked for standby and waited on with its clocks
+  running, before they go; no reset. Installed and
+  started, USB and adb fine, no `usb otg:` line while on the Mac (it
+  never fully suspends there). To check, at the next stuck case
+  (after a computer connection, as on 2026-12-20): a line "in standby
+  with the clocks on, N us after: asked" (or "soft connect dropped",
+  or "standby mode forced", the step that worked), then "clocks off:
+  in standby", and the sleep's drain back to 4 to 7 mA. Then the next
+  computer connection must work (the third version's reset broke
+  one).
 - **Patch 0006, fifth version** (`0006-usb-otg-unstick.patch`,
   2026-12-06, kernel only): as each suspend starts, if the USB
   controller is out of standby: within 10 seconds of a USB event,
@@ -316,9 +334,11 @@ Nook Color, CyanogenMod 10.2.1 (Android 4.3.1), kernel 3.0.8.
   screen_on() guard (platform_fb.c) misses it: it re-applies the
   picture layer only when overlay0/enabled reads 0, but the underflow
   disables GFX inside DISPC while that flag still reads 1. Fires at the
-  power transition with off mode on (the suspect). Three occurrences
-  and a logged cause: a fix is justified, none built yet, his go
-  needed. Fix directions in crash-log.md's Finding.
+  power transition with off mode on (the suspect). **Fixed by kernel
+  patch 0008 (2026-12-22):** the handler now clears the flag too, so
+  the next wake finds it at 0 and turns the picture layer back on.
+  The recovery is checked on the Nook; the patched line itself waits
+  for a real underflow (crash-log.md, Fix).
 
 - **Text runs off the page now and then** (reported 2026-12-19,
   photos 2026-12-20, kept on the Mac in `os/out/photos/`). Both
@@ -332,6 +352,30 @@ Nook Color, CyanogenMod 10.2.1 (Android 4.3.1), kernel 3.0.8.
   run wider than the line is drawn past the margin and cut off at the
   screen's edge. Parked until it's looked into.
 
+- **A faint, rhythmic flicker with the screen off, plugged into the
+  Mac** (reported 2026-12-22, not sharing the books; whether it always
+  did this isn't known). Not found yet. Read the same morning, asleep
+  on the Mac: the panel's supply off (GPIO 36 low), the backlight 0
+  and its enable off (GPIO 47 high; it reads low with the backlight
+  on, since the board code writes the opposite of on), the kernel's
+  log silent between the sleep and the next press. The one thing on a
+  rhythm: plugged in, the fuel gauge's uevent wakes the reader every
+  30 seconds ("power supply changed ... (no change)"), which draws
+  nothing. Next: how often it flickers, then watch it live.
+
+- **The USB controller stuck out of standby again, 2026-12-20 to 21,
+  after the Mac** (0006's fifth version, a fail). About 20.5 mA asleep
+  from 12-20 7:58 PM until a restart. The controller's POWER read f0:
+  soft connect and high-speed mode on, so it stuck after the
+  computer, not only after a wall charger (one stuck case that
+  morning, 8:53 AM, was a charger, event 3). The fifth version's reset
+  ran nine times and never parked it ("reset done after 10 us, then
+  still out after 20 ms"). The cause, read in the source
+  (`omap2430_runtime_suspend`): the glue asks for standby and at once
+  suspends the PHY, which stops the clock the controller runs on, and
+  nothing waits for it to get there; the reset only sent it through
+  the same sequence again. The sixth version (2026-12-22) waits for
+  standby with the clocks running (Not yet verified).
 - **The USB controller sticks out of standby, and the core domain
   with it** (2026-12-04, 0.2.25's reworked 0006, a fail; its check
   works, its fix never runs). Reproduced by unplugging from the Mac
