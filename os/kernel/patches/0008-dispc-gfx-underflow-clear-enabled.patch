@@ -1,0 +1,44 @@
+omapdss: clear overlay0 enabled when a GFX underflow disables it
+
+The display controller streams the picture to the panel through a
+FIFO. If it starves mid-scan (GFX_FIFO_UNDERFLOW), dispc_error_worker
+disables the GFX overlay to stop the error repeating. It does that at
+the hardware level (dispc_enable_plane, dispc_go) but leaves the
+overlay's software state (ovl->info.enabled) set, so overlay0/enabled
+still reads 1 while the picture is actually off.
+
+On this device the underflow fires at the screen-off power transition
+(off mode on), so the overlay is disabled going into sleep and the
+next wake comes up blank: lit panel, no picture. The reader's wake
+guard (reader/platform_fb.c, screen_on) turns the picture layer back
+on only when overlay0/enabled reads 0, so with the flag stuck at 1 it
+never fires. Seen three times, 2026-12-09, -19 and -21; caught alive
+over adb on 2026-12-21 (docs/crash-log.md, crash 4).
+
+This clears ovl->info.enabled in the handler so the software state
+matches the hardware. The flag then reads 0 after an underflow, the
+reader's existing guard sees it on the next wake, writes 1, and the
+overlay is re-enabled through the normal apply path (the same recovery
+that fixed the 2026-11-30 blank screen in 0.2.20). No change on a
+normal wake, where the flag is never cleared.
+
+--- a/drivers/video/omap2/dss/dispc.c
++++ b/drivers/video/omap2/dss/dispc.c
+@@ -3695,6 +3695,17 @@
+ 			if (ovl->id == 0) {
+ 				dispc_enable_plane(ovl->id, 0);
+ 				dispc_go(ovl->manager->id);
++				/*
++				 * MyNook: the handler disables GFX in
++				 * the hardware but leaves info.enabled
++				 * set, so overlay0/enabled still reads
++				 * 1 and the reader's wake guard
++				 * (platform_fb.c) can't tell. Clear it
++				 * so software matches hardware: the next
++				 * wake reads 0 and turns the picture
++				 * back on. (crash-log.md, crash 4.)
++				 */
++				ovl->info.enabled = false;
+ 				mdelay(50);
+ 				break;
+ 			}

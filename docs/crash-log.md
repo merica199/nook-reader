@@ -306,3 +306,52 @@ is logged, so a fix is justified when he says go):
   functional clock / L3 bandwidth up across the screen-off transition
   so the FIFO doesn't starve, or reorder the blank sequence so DISPC
   finishes its last frame before its clock is cut.
+
+## Fix (2026-12-22): kernel patch 0008
+
+The handler (`dispc_error_worker`, dispc.c) disables GFX with
+`dispc_enable_plane` and `dispc_go`, straight to the hardware, and
+leaves the overlay's own state, `ovl->info.enabled`, set.
+`overlay0/enabled` shows that state, which is why it read 1 over a
+dead picture. Patch 0008 clears it in the handler, so after an
+underflow the flag reads 0 and the reader's existing check at each
+wake (`screen_on`, the 0.2.20 fix for the 2026-11-30 blank screen)
+writes 1, which re-enables the overlay through the normal apply. A
+normal wake is unchanged: only an underflow clears the flag. The
+underflow itself still happens, but it comes as the screen goes off,
+so it costs nothing once the next wake heals it.
+
+Not chosen:
+
+- Turning the picture layer off and on at every wake, from the
+  reader: no kernel change, but it reprograms the overlay at every
+  wake for a fault seen three times in two weeks.
+- Stopping the underflow: the FIFO's high threshold is already its
+  size minus 1 (`dispc_setup_plane`), and the rest means changing the
+  power transition's timing, where the other bugs of this kind were.
+
+**Checked on the Nook, 2026-12-22** (kernel built 10:48 UTC,
+`os/out/kernels/uAltImg-0008-gfx-underflow`, `System.map` beside it):
+
+- it installed and started ("update: uAltImg installed");
+- sleep and wake as before: panel up in 341 ms, first frame at 535 ms;
+- from the state an underflow now leaves (`overlay0/enabled` 0,
+  written by hand while asleep at 5:57 AM), the next wake logged
+  "screen on: the picture layer was off; switching it on worked",
+  `overlay0/enabled` read 1 again, and the first frame came at 494 ms.
+
+Not checked: the patched line itself, which only a real underflow
+runs. At the next one, `kernel.log` should show the underflow line
+and the reader's `log` that line at the next wake, instead of a blank
+screen.
+
+Also checked:
+
+- `omapfb omapfb: failed to apply dispc config` at every start comes
+  from the boot-time setup of the TV output (just after "cannot apply
+  mgr(tv) on inactive device"), the same since 2026-12-05 at least.
+  Harmless.
+- The stuck-USB fix in 0006 ran at 9:28:43 PM on 2026-12-21, the same
+  second as crash 4's underflow. Not related: crash 2's underflow
+  (2026-12-08) came with no `usb otg:` line at all, and most of the
+  2026-12-20 to 21 stuck-USB fixes came with no underflow.
