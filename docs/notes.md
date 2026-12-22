@@ -296,15 +296,29 @@ Nook Color, CyanogenMod 10.2.1 (Android 4.3.1), kernel 3.0.8.
 
 - **A kernel panic while awake, in idle** (2026-12-06, 7:44 PM,
   under a second after a wake from sleep; the Nook restarted). In
-  full in `docs/crash-log.md`, with what to compare at the next one.
-  Nothing is changed for it until it has happened at least 3 times
-  (2026-12-07). The suspect, not proven: off mode in idle. On
-  2026-12-09, 6:41 AM, after a night's sleep, the screen lit but
-  stayed blank through five wakes, every step logging success, and a
-  restart by hand (cold) left no panic message. Whether it's the same
-  crash isn't known (crash-log.md, crash 2). The blank screen came
-  back on 2026-12-19, earlier in the day; logs not read yet
-  (crash-log.md, crash 3). Parked until it's looked into.
+  full in `docs/crash-log.md` (crash 1), with what to compare at the
+  next one. Happened once. Nothing is changed for it until it has
+  happened at least 3 times (2026-12-07). The suspect, not proven: off
+  mode in idle. Separate from the blank screen below (that was thought
+  to maybe be the same; it isn't).
+
+- **Blank screen after a wake: GFX FIFO underflow** (2026-12-09,
+  -19, -21; crashes 2, 3, 4 in `docs/crash-log.md`). CAUSE FOUND
+  2026-12-21, caught alive over adb. The screen lights (backlit,
+  panel powered) but shows nothing. The kernel logs it each time, at
+  the screen-off before the blank wake:
+  `omapdss DISPC error: GFX_FIFO_UNDERFLOW, disabling GFX`. The
+  display controller's fetch buffer starves mid-scan, the hardware
+  raises an underflow, and the driver disables the graphics overlay;
+  nothing re-enables it, so the next wake is blank. The DSS functional
+  clock then gates off (CM_FCLKEN_DSS 0, IDLEST 3) because DISPC isn't
+  streaming; a working screen reads FCLKEN 1, IDLEST 0. The reader's
+  screen_on() guard (platform_fb.c) misses it: it re-applies the
+  picture layer only when overlay0/enabled reads 0, but the underflow
+  disables GFX inside DISPC while that flag still reads 1. Fires at the
+  power transition with off mode on (the suspect). Three occurrences
+  and a logged cause: a fix is justified, none built yet, his go
+  needed. Fix directions in crash-log.md's Finding.
 
 - **Text runs off the page now and then** (reported 2026-12-19,
   photos 2026-12-20, kept on the Mac in `os/out/photos/`). Both

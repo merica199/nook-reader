@@ -236,3 +236,73 @@ time, what came before, how it ended, and the logs. The kernel log
 rotates at 1 MB (about a week of messages, 2026-12-01 to 08 for the
 last one), so copy `/data/mynook` (as under "Catching one") the next
 time the Nook is on the Mac, before about 2026-12-26.
+
+## Crash 4: 2026-12-21 (Monday), 9:28 PM (the blank screen, caught alive)
+
+The blank screen again, and this time the Nook was left running and
+read over adb before any restart. The kernel was alive the whole time
+(adb answered); only the picture was dead. That rules out a hang: it's
+a display fault, not a crash.
+
+- **Build:** MyNook 0.2.25, kernel built 2026-12-06 14:50 UTC (0006
+  v5). Off mode on. Up since 2026-12-19 4:28 PM.
+- **The trigger, in the log:** at 9:28:43 PM, the second the screen
+  went off for sleep:
+
+      omapdss DISPC error: GFX_FIFO_UNDERFLOW, disabling GFX
+
+  The display controller (DISPC) streams the picture to the panel
+  through a small buffer (FIFO) it keeps filled from memory. The FIFO
+  ran dry mid-scan, the hardware raised an underflow, and the driver's
+  handler DISABLED the graphics overlay (GFX). From then on nothing is
+  sent to the panel. The Nook then slept 790 s and woke blank at
+  9:41:54 PM; every later wake (he pressed power repeatedly) came up
+  blank too, because GFX stays disabled until something re-enables it.
+  Restarted by hand at 9:52:45 PM, which cleared it.
+- **Confirmed by the clocks** (pm_debug/registers/current, world
+  readable, no root; sampled while lit and blank vs after the restart
+  while lit and working):
+  - Blank, steady: CM_FCLKEN_DSS (0x48004e00) = 0, CM_IDLEST_DSS = 3
+    (DSS functional clock gated off, module in standby). It flicks on
+    for an instant at each wake, then falls back off: DISPC isn't
+    streaming, so nothing holds the clock and hardware auto-idle gates
+    it.
+  - Working, steady: CM_FCLKEN_DSS = 1, CM_IDLEST_DSS = 0 (clock on,
+    module actively fetching).
+  - Samples: os/out/kernels/blank-2026-12-21/dss-samples-*.txt.
+- **Why the reader's guard misses it:** screen_on() in
+  reader/platform_fb.c re-enables the picture layer only when its
+  sysfs flag (overlay0/enabled) reads 0 (the 2026-11-30 bug). Here the
+  underflow handler disabled GFX inside DISPC while that sysfs flag
+  still read 1, so the check never fired and "picture layer was off"
+  was never logged. Different root cause from 2026-11-30, same symptom.
+- **Logs:** os/out/kernels/blank-2026-12-21/ (live dmesg, MyNook's
+  logs, the DSS samples, the register dumps).
+
+## Finding (2026-12-21): crashes 2, 3 and 4 are one bug, not crash 1
+
+The GFX_FIFO_UNDERFLOW line appears in kernel.log exactly three times,
+one per blank episode, and nowhere else:
+
+    Dec  8 21:09:21   (the sleep before crash 2's 2026-12-09 wake)
+    Dec 19 13:17:03   (crash 3)
+    Dec 21 21:28:43   (crash 4, tonight)
+
+So the blank screen (crashes 2, 3, 4) is the display controller's GFX
+FIFO underflowing and the driver disabling the graphics layer. It is
+NOT crash 1 (2026-12-06), which was a kernel panic from corrupted CPU
+state. Two separate problems.
+
+The underflow fires at the screen-off / power transition, with off
+mode on (the standing suspect for the power-transition timing). Fix
+directions, none built yet (his 3-occurrence rule is met and the cause
+is logged, so a fix is justified when he says go):
+
+- Re-enable GFX on every wake regardless of the sysfs flag, or read
+  DISPC's own GFX_ENABLE bit instead of the cached flag (needs root /
+  a build, since DISPC registers are only reachable with the DSS clock
+  on). Recovers the picture; doesn't stop the underflow.
+- Stop the underflow: raise DISPC_GFX_FIFO_THRESHOLD, or keep the DSS
+  functional clock / L3 bandwidth up across the screen-off transition
+  so the FIFO doesn't starve, or reorder the blank sequence so DISPC
+  finishes its last frame before its clock is cut.
