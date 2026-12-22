@@ -361,7 +361,19 @@ Nook Color, CyanogenMod 10.2.1 (Android 4.3.1), kernel 3.0.8.
   log silent between the sleep and the next press. The one thing on a
   rhythm: plugged in, the fuel gauge's uevent wakes the reader every
   30 seconds ("power supply changed ... (no change)"), which draws
-  nothing. Next: how often it flickers, then watch it live.
+  nothing. About once a second, he says. Watched live the same
+  morning: switching the USB gadget to adb only stopped the Mac's
+  polling of the empty drive slots (the USB interrupt, 10 a second,
+  went to 0), and it still flickered, so that's not it. Timer stats
+  over 10 seconds: only rcu_kthread runs at exactly 1 a second; the
+  reader set no timers. Idle states: nothing enters or leaves at a
+  clean once a second. Test started but not read: hold
+  /dev/cpu_dma_latency at 0 (the processor stays in C1, its shallowest
+  idle) for 10 minutes and watch. Run twice, both times it expired
+  before an answer. Next: that test while he watches (flicker stops =
+  the chip's power management, MyNook's own work; still there = the
+  charger or the backlight hardware), then the wall charger and
+  battery alone.
 
 - **The USB controller stuck out of standby again, 2026-12-20 to 21,
   after the Mac** (0006's fifth version, a fail). About 20.5 mA asleep
