@@ -46,6 +46,17 @@ static const float sizes_pt[] = {
 static const int margins_px[] = { 32, 48, 72 };
 static const char page_css[] = "@page { margin: 0 !important; }";
 
+/*
+ * A word wider than the whole line (a password hash, words joined by
+ * underscores) had nowhere to break, so it ran off the right edge of
+ * the screen. overflow-wrap: break-word lets MuPDF break it at the
+ * last letter that fits, the way browsers do. It only acts on a word
+ * that can't fit on a line of its own, so ordinary text lays out the
+ * same as before. (docs/notes.md, text off the page.)
+ */
+static const char wrap_css[] =
+	"* { overflow-wrap: break-word !important; }";
+
 static const char *font_css[] = {
 	"", "* { font-family: serif !important; }",
 	"* { font-family: sans-serif !important; }",
@@ -137,7 +148,7 @@ long long setting_dim_ms(const struct app *a)
 void apply_settings(struct app *a)
 {
 	char css[256];
-	snprintf(css, sizeof css, "%s %s %s", page_css,
+	snprintf(css, sizeof css, "%s %s %s %s", page_css, wrap_css,
 		 font_css[clamp(*style(a, ST_FONT), 0, 2)],
 		 spacing_css[clamp(*style(a, ST_SPACING), 0, 2)]);
 	fz_set_user_css(a->ctx, css);

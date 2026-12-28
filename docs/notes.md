@@ -203,6 +203,10 @@ Nook Color, CyanogenMod 10.2.1 (Android 4.3.1), kernel 3.0.8.
 
 ## Not yet verified
 
+- **0.2.26, long words wrap** (text off the page, Known issues):
+  built and checked on the Mac only. On the Nook: *We Are Anonymous*,
+  the Hashkiller page (the hash ends on a second line instead of
+  running off) and the PayPal page.
 - **A wall charger** under MyNook: that it never asks about connecting (it charges, and plugging it in lights the lock screen).
 - **Deep idle (C2 and up) under MyNook:** still 0 on 0.2.12
   (2026-11-29). 0.2.11 alone: settings applied, touch fine, still
@@ -350,7 +354,18 @@ Nook Color, CyanogenMod 10.2.1 (Android 4.3.1), kernel 3.0.8.
   the line, and the rest of each page lays out normally. A guess, not
   checked: the layout breaks lines only at spaces (and hyphens), so a
   run wider than the line is drawn past the margin and cut off at the
-  screen's edge. Parked until it's looked into.
+  screen's edge. **Fixed in 0.2.26** (2026-12-28): the guess was
+  right. MuPDF breaks lines only at spaces, hyphens and soft hyphens
+  unless the CSS says `overflow-wrap: break-word`; the reader's user
+  CSS now does (settings.c, wrap_css), and MuPDF then breaks a word
+  that can't fit on a line of its own at the last letter that fits.
+  Checked on the Mac, in the reader's script mode and with
+  `mutool draw` (both MuPDF 1.27.2, as on the Nook): the hash and the
+  PayPal line wrap, and laying out all of *We Are Anonymous* and
+  *The Art of Intrusion* both ways changes only lines like these (a
+  Windows password hash in the second book also ran off) and the
+  text after them on the same chapter. Not chosen: preferring a break
+  after an underscore or slash, which needs a change inside MuPDF.
 
 - **A faint, rhythmic flicker with the screen off, plugged into the
   Mac** (reported 2026-12-22, not sharing the books; whether it always
