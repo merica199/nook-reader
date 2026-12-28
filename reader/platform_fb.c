@@ -928,6 +928,54 @@ static void usb_rearm(void)
 	write_str(USB "enable", "1");
 }
 
+/*
+ * Sharing the books makes the gadget drop off the computer and come
+ * back as a drive, within a second. On 2026-12-28 it didn't come back
+ * (the controller logged "SetupEnd came in a wrong ep0stage"), and
+ * the reader took that for an eject: it took the books back and
+ * went to sleep, and the computer lost the Nook. A drop while the
+ * computer's power is still on the cable and the drive was never
+ * ejected is a glitch, not an eject: wait USB_RETRY_MS for it to come
+ * back, then switch the gadget off and on (usb_rearm) and wait again,
+ * up to USB_RETRIES times, before giving up the old way.
+ */
+#define USB_RETRY_MS 5000
+#define USB_RETRIES 3
+static long long usb_lost_at = -1;	/* when the drive dropped off */
+static int usb_retries;
+
+static int usb_hold_sharing(void)
+{
+	char s[256];
+	long long now = mono_ms();
+	if (usb_lost_at < 0) {
+		usb_lost_at = now;
+		fprintf(stderr, "usb: the drive dropped off the computer; "
+			"waiting for it to come back\n");
+		return 1;
+	}
+	if (now - usb_lost_at < USB_RETRY_MS)
+		return 1;
+	if (usb_retries >= USB_RETRIES) {
+		fprintf(stderr, "usb: the drive didn't come back after %d "
+			"tries; taking the books back\n", usb_retries);
+		usb_lost_at = -1;
+		usb_retries = 0;
+		return 0;
+	}
+	usb_retries++;
+	fprintf(stderr, "usb: the drive didn't come back; reconnecting "
+		"(try %d of %d)\n", usb_retries, USB_RETRIES);
+	usb_rearm();
+	/* the drive should survive the switch; put it back if not */
+	read_line(LUN, s, sizeof s);
+	const char *dev = getenv("MYNOOK_BOOKS_DEV");
+	if (!s[0] && dev && write_str(LUN, dev) != 0)
+		perror("share books again");
+	usb_lost_at = now;
+	return 1;
+}
+
 static int fb_usb_state(void)
 {
 	char s[32];
@@ -935,8 +983,23 @@ static int fb_usb_state(void)
 		return MR_USB_NONE;
 	read_line(USB "state", s, sizeof s);
 	/* CONFIGURED: a computer, not just a charger, set the port up */
-	if (strcmp(s, "CONFIGURED") != 0)
+	if (strcmp(s, "CONFIGURED") != 0) {
+		/* still on the computer's power, and never ejected */
+		char lun[256];
+		read_line(LUN, lun, sizeof lun);
+		if (sharing && lun[0] &&
+		    read_int(SUPPLY "usb/online") > 0 &&
+		    usb_hold_sharing())
+			return MR_USB_SHARING;
+		usb_lost_at = -1;
+		usb_retries = 0;
 		return MR_USB_NONE;
+	}
+	if (usb_lost_at >= 0) {
+		fprintf(stderr, "usb: the drive is back\n");
+		usb_lost_at = -1;
+		usb_retries = 0;
+	}
 	if (sharing) {
 		/* ejecting on the computer empties the drive */
 		read_line(LUN, s, sizeof s);

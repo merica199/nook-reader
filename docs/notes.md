@@ -203,6 +203,14 @@ Nook Color, CyanogenMod 10.2.1 (Android 4.3.1), kernel 3.0.8.
 
 ## Not yet verified
 
+- **0.2.27, sharing survives a dropped connection** (Known issues,
+  the drive dropping off the Mac): when the drive drops off while the
+  computer's power is still on the cable and it was never ejected,
+  the reader waits 5 seconds, then switches the gadget off and on and
+  waits again, up to 3 times, instead of taking the books back
+  (platform_fb.c, usb_hold_sharing). Built only; the Nook backend
+  can't run on the Mac. In the log: "usb: the drive dropped off the
+  computer", "reconnecting (try N of 3)", "the drive is back".
 - **0.2.26, long words wrap** (text off the page, Known issues):
   built and checked on the Mac only. On the Nook: *We Are Anonymous*,
   the Hashkiller page (the hash ends on a second line instead of
@@ -315,6 +323,23 @@ Nook Color, CyanogenMod 10.2.1 (Android 4.3.1), kernel 3.0.8.
 - **Color** on the Nook's own screen (RGB565 packing of real colors; only gray had been shown on it).
 
 ## Known issues
+
+- **The drive dropping off the Mac, 2026-12-28** (new: sharing had
+  always stayed up). Twice in 7 minutes, Nook clock: at 14:29:21,
+  the moment "Connect to computer" was tapped, the usual
+  drop-and-reconnect never reconnected; at 14:36:13, two minutes into
+  sharing, it dropped and the Mac's retries failed once a second
+  until the Nook slept. Each time the kernel logged `musb_g_ep0_irq:
+  SetupEnd came in a wrong ep0stage` (the Mac's setup messages
+  failing on the Nook's USB controller), which appears nowhere from
+  12-01 to 12-27. The reader then took the drop for an eject, took
+  the books back and slept on charge only (0.2.27 now holds on
+  instead). Not kernel patch 0006 (no `usb otg` lines; the Nook was
+  awake). The Nook was plugged in through a USB hub shared with a
+  wireless receiver; a marginal hub or cable is the leading suspect,
+  not checked. Also new that day: adb's helper running on the Mac
+  from 14:22 (stopped at about 14:36). Logs on the Mac in the
+  session scratchpad only.
 
 - **A kernel panic while awake, in idle** (2026-12-06, 7:44 PM,
   under a second after a wake from sleep; the Nook restarted). In
