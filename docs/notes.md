@@ -211,6 +211,11 @@ Nook Color, CyanogenMod 10.2.1 (Android 4.3.1), kernel 3.0.8.
   (platform_fb.c, usb_hold_sharing). Built only; the Nook backend
   can't run on the Mac. In the log: "usb: the drive dropped off the
   computer", "reconnecting (try N of 3)", "the drive is back".
+  First run, 2026-12-28 14:42 (Nook clock), still through the hub:
+  the three tries ran and none reconnected. Worse, that day no soft
+  reconnect worked at all: the wake-up rearm at 14:42:00 didn't
+  reconnect either, while every unplug and replug did. So the cause
+  sits below the reader; the retry only helps a one-off glitch.
 - **0.2.26, long words wrap** (text off the page, Known issues):
   built and checked on the Mac only. On the Nook: *We Are Anonymous*,
   the Hashkiller page (the hash ends on a second line instead of
