@@ -338,8 +338,8 @@ Nook Color, CyanogenMod 10.2.1 (Android 4.3.1), kernel 3.0.8.
   awake). The Nook was plugged in through a USB hub shared with a
   wireless receiver; a marginal hub or cable is the leading suspect,
   not checked. Also new that day: adb's helper running on the Mac
-  from 14:22 (stopped at about 14:36). Logs on the Mac in the
-  session scratchpad only.
+  from 14:22 (stopped at about 14:36). Logs kept on the Mac (not in
+  git) in `os/out/logs/2026-12-28/`.
 
 - **A kernel panic while awake, in idle** (2026-12-06, 7:44 PM,
   under a second after a wake from sleep; the Nook restarted). In
