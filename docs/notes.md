@@ -342,7 +342,13 @@ Nook Color, CyanogenMod 10.2.1 (Android 4.3.1), kernel 3.0.8.
   instead). Not kernel patch 0006 (no `usb otg` lines; the Nook was
   awake). The Nook was plugged in through a USB hub shared with a
   wireless receiver; a marginal hub or cable is the leading suspect,
-  not checked. Also new that day: adb's helper running on the Mac
+  not checked (it's the hub he has always used; the Mac hadn't
+  changed either: up 44 days, no system update since November). Then
+  moved to another hub slot (port 3, was port 4) with adb stopped:
+  shared at 14:44:04 (Mac clock) and held, past where the drops had
+  come, until ejected by hand at 14:46:44. One good share: a worn
+  slot is the lead, not proven. Also new that day: adb's helper
+  running on the Mac
   from 14:22 (stopped at about 14:36). Logs kept on the Mac (not in
   git) in `os/out/logs/2026-12-28/`.
 
